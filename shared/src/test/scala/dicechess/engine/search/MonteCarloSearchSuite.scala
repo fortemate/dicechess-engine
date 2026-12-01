@@ -3,9 +3,11 @@ package dicechess.engine.search
 
 import dicechess.engine.domain.*
 import munit.FunSuite
+import scala.annotation.nowarn
 import scala.concurrent.duration.*
 import scala.util.Random
 
+@nowarn("cat=deprecation")
 class MonteCarloSearchSuite extends FunSuite:
 
   // The bot runs a Monte-Carlo estimate per candidate turn; under scoverage on CI's slow Scala.js runner that is far

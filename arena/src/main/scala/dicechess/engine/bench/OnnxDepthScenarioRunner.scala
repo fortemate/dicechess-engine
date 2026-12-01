@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package dicechess.engine.bench
 
-import scala.util.Using
-
 import cats.implicits.*
 import com.monovore.decline.*
 
 import dicechess.engine.json.Json
-import dicechess.engine.search.ExpectimaxConfig
+import dicechess.engine.search.{BotRegistry, ExpectimaxConfig}
 
 /** Deterministic scenario-suite evaluator comparing an ONNX model at expectimax **depth 3 vs depth 2**.
   *
@@ -61,36 +59,43 @@ object OnnxDepthScenarioRunner:
       s"Depth scenario evaluation: $modelPath (features=$featureSet, K=$candidateLimit) depth=3 vs depth=2"
     )
 
-    Using.resource(register(CandidateId, modelPath, featureSet, candidateConfig, "Expectimax Depth 3")) { _ =>
-      Using.resource(register(BaselineId, modelPath, featureSet, baselineConfig, "Expectimax Depth 2")) { _ =>
-        val report = SearchEvaluation
-          .run(fixtures, BaselineId, CandidateId)
-          .fold(error => sys.error(error), identity)
-
-        SearchEvaluation.printHuman(report)
-
-        jsonPath.foreach { path =>
-          val json = toJson(report, modelPath, featureSet, candidateLimit)
-          BotMatchRunner.writeJsonReport(path, json)
-        }
-      }
-    }
-
-  private def register(
-      id: String,
-      modelPath: String,
-      featureSet: String,
-      config: ExpectimaxConfig,
-      nameSuffix: String
-  ) =
-    OnnxArenaBot.register(
-      id,
+    val (candidateInfo, candidateBot) = OnnxArenaBot.build(
+      CandidateId,
       OnnxArenaBot.ModelSpec(modelPath, featureSet),
       SearchKind.Expectimax,
-      config,
+      candidateConfig,
       ArenaDifficulty,
-      s"deterministic scenario evaluator for $nameSuffix over $modelPath"
+      s"deterministic scenario evaluator for Expectimax Depth 3 over $modelPath"
     )
+    val (baselineInfo, baselineBot) = OnnxArenaBot.build(
+      BaselineId,
+      OnnxArenaBot.ModelSpec(modelPath, featureSet),
+      SearchKind.Expectimax,
+      baselineConfig,
+      ArenaDifficulty,
+      s"deterministic scenario evaluator for Expectimax Depth 2 over $modelPath"
+    )
+    val registry = BotRegistry.builtIns
+      .withCustomBot(candidateInfo, candidateBot)
+      .withCustomBot(baselineInfo, baselineBot)
+    try
+      val report = SearchEvaluation
+        .run(fixtures, BaselineId, CandidateId, registry)
+        .fold(error => sys.error(error), identity)
+
+      SearchEvaluation.printHuman(report)
+
+      jsonPath.foreach { path =>
+        val json = toJson(report, modelPath, featureSet, candidateLimit)
+        BotMatchRunner.writeJsonReport(path, json)
+      }
+    finally
+      candidateBot match
+        case c: AutoCloseable => c.close()
+        case _                => ()
+      baselineBot match
+        case c: AutoCloseable => c.close()
+        case _                => ()
 
   private[bench] def configForDepth(candidateLimit: Int, searchDepth: Int): ExpectimaxConfig =
     ExpectimaxConfig(candidateLimit = candidateLimit, searchDepth = searchDepth)

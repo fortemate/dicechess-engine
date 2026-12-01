@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package dicechess.engine.bench
 
-import scala.util.Using
-
 import cats.implicits.*
 import com.monovore.decline.*
 
 import dicechess.engine.json.Json
-import dicechess.engine.search.{ExpectimaxConfig, OnnxSearchOptions, RootRescoreModel, TranspositionTable}
+import dicechess.engine.search.{BotRegistry, ExpectimaxConfig, OnnxSearchOptions, RootRescoreModel, TranspositionTable}
 
 /** Deterministic scenario-suite evaluator comparing two ONNX leaf models under identical expectimax search.
   *
@@ -81,56 +79,60 @@ object OnnxModelScenarioRunner:
 
     def table: Option[TranspositionTable] = ttCapacity.map(new TranspositionTable(_))
 
-    def registerSide(id: String, modelPath: String, featureSet: String, role: String) =
-      OnnxArenaBot.register(
-        id = id,
-        model = OnnxArenaBot.ModelSpec(modelPath, featureSet),
-        searchKind = SearchKind.Expectimax,
-        config = searchConfig,
-        difficulty = ArenaDifficulty,
-        description = s"deterministic model scenario $role over $modelPath",
-        options = OnnxSearchOptions(
-          rootRescore = rootRescore,
-          preRankWithModel = preRankWithModel,
-          tt = table
-        )
+    val (challengerInfo, challengerBot) = OnnxArenaBot.build(
+      id = ChallengerId,
+      model = OnnxArenaBot.ModelSpec(challengerModel, challengerFeatures),
+      searchKind = SearchKind.Expectimax,
+      config = searchConfig,
+      difficulty = ArenaDifficulty,
+      description = s"deterministic model scenario challenger over $challengerModel",
+      options = OnnxSearchOptions(
+        rootRescore = rootRescore,
+        preRankWithModel = preRankWithModel,
+        tt = table
       )
-
-    Using.resource(
-      registerSide(
-        ChallengerId,
-        challengerModel,
-        challengerFeatures,
-        "challenger"
+    )
+    val (defenderInfo, defenderBot) = OnnxArenaBot.build(
+      id = DefenderId,
+      model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
+      searchKind = SearchKind.Expectimax,
+      config = searchConfig,
+      difficulty = ArenaDifficulty,
+      description = s"deterministic model scenario defender over $defenderModel",
+      options = OnnxSearchOptions(
+        rootRescore = rootRescore,
+        preRankWithModel = preRankWithModel,
+        tt = table
       )
-    ) { _ =>
-      Using.resource(
-        registerSide(
-          DefenderId,
-          defenderModel,
-          defenderFeatures,
-          "defender"
-        )
-      ) { _ =>
-        val report = SearchEvaluation
-          .run(fixtures, DefenderId, ChallengerId)
-          .fold(error => sys.error(error), identity)
+    )
+    val registry = BotRegistry.builtIns
+      .withCustomBot(challengerInfo, challengerBot)
+      .withCustomBot(defenderInfo, defenderBot)
+    try
+      val report = SearchEvaluation
+        .run(fixtures, DefenderId, ChallengerId, registry)
+        .fold(error => sys.error(error), identity)
 
-        SearchEvaluation.printHuman(report)
-        jsonPath.foreach { path =>
-          val json = toJson(
-            report,
-            config,
-            challengerSha256,
-            defenderSha256,
-            rootRescoreModelSha256,
-            activeRescoreFeatures,
-            activeRescoreWeight
-          )
-          BotMatchRunner.writeJsonReport(path, json)
-        }
+      SearchEvaluation.printHuman(report)
+      jsonPath.foreach { path =>
+        val json = toJson(
+          report,
+          config,
+          challengerSha256,
+          defenderSha256,
+          rootRescoreModelSha256,
+          activeRescoreFeatures,
+          activeRescoreWeight
+        )
+        BotMatchRunner.writeJsonReport(path, json)
       }
-    }
+    finally
+      challengerBot match
+        case c: AutoCloseable => c.close()
+        case _                => ()
+      defenderBot match
+        case c: AutoCloseable => c.close()
+        case _                => ()
 
   private def hashModel(path: String): String =
     DepthDuelCheckpoint.sha256(path).fold(error => sys.error(error), identity)

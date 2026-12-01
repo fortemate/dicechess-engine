@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package dicechess.engine.bench
 
-import scala.util.Using
-
 import com.monovore.decline.*
 import cats.implicits.*
 
 import dicechess.engine.search.{
+  BotRegistry,
   ExpectimaxConfig,
   OnnxSearchOptions,
   RootRescoreModel,
@@ -138,86 +137,90 @@ object OnnxModelDuelRunner:
 
     def table: Option[TranspositionTable] = ttCapacity.map(new TranspositionTable(_))
 
+    val (challengerInfo, challengerBot) = OnnxArenaBot.build(
+      id = ChallengerId,
+      model = OnnxArenaBot.ModelSpec(challengerModel, challengerFeatures),
+      searchKind = searchKind,
+      config = configObj,
+      difficulty = ArenaDifficulty,
+      description = s"clock-aware model duel over $challengerModel",
+      options = OnnxSearchOptions(
+        statsSink = sink("challenger"),
+        rootRescore = rootRescore,
+        preRankWithModel = preRankWithModel,
+        tt = table
+      )
+    )
+    val (defenderInfo, defenderBot) = OnnxArenaBot.build(
+      id = DefenderId,
+      model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
+      searchKind = searchKind,
+      config = configObj,
+      difficulty = ArenaDifficulty,
+      description = s"clock-aware model duel over $defenderModel",
+      options = OnnxSearchOptions(
+        statsSink = sink("defender"),
+        rootRescore = rootRescore,
+        preRankWithModel = preRankWithModel,
+        tt = table
+      )
+    )
+    val registry = BotRegistry.builtIns
+      .withCustomBot(challengerInfo, challengerBot)
+      .withCustomBot(defenderInfo, defenderBot)
     try
-      Using.resource(
-        OnnxArenaBot.register(
-          id = ChallengerId,
-          model = OnnxArenaBot.ModelSpec(challengerModel, challengerFeatures),
-          searchKind = searchKind,
-          config = configObj,
-          difficulty = ArenaDifficulty,
-          description = s"clock-aware model duel over $challengerModel",
-          options = OnnxSearchOptions(
-            statsSink = sink("challenger"),
-            rootRescore = rootRescore,
-            preRankWithModel = preRankWithModel,
-            tt = table
+      val results = controls.map { tc =>
+        currentPreset = tc.toString
+        BotMatchRunner.runTimedMatch(
+          ChallengerId,
+          DefenderId,
+          TimedMatchSetup(
+            games,
+            tc,
+            seed = seed,
+            sprtConfig = sprtConfig,
+            botTimeManager = TimeManager(challengerPolicy),
+            baselineTimeManager = TimeManager(defenderPolicy)
+          ),
+          registry
+        )
+      }
+      BotMatchRunner.printTimedSummary(ChallengerId, DefenderId, results)
+      jsonPath.foreach { path =>
+        BotMatchRunner.writeJsonReport(
+          path,
+          BotMatchRunner.timedReportJson(
+            ChallengerId,
+            DefenderId,
+            games,
+            seed,
+            results,
+            Map(
+              "search"                -> searchKind.id,
+              "candidateLimit"        -> width,
+              "challengerModel"       -> challengerModel,
+              "challengerFeatures"    -> challengerFeatures,
+              "challengerTimePolicy"  -> challengerPolicy.id,
+              "defenderModel"         -> defenderModel,
+              "defenderFeatures"      -> defenderFeatures,
+              "defenderTimePolicy"    -> defenderPolicy.id,
+              "rootRescoreModel"      -> rescoreModel.getOrElse("disabled"),
+              "rootRescoreFeatures"   -> rescoreModel.fold("n/a")(_ => activeRescoreFeatures),
+              "rootRescoreWeight"     -> rescoreModel.fold("n/a")(_ => activeRescoreWeight.toString),
+              "preRankWithModel"      -> preRankWithModel.toString,
+              "transpositionCapacity" -> ttCapacity.fold("disabled")(_.toString),
+              "statsOut"              -> statsPath.getOrElse("disabled")
+            )
           )
         )
-      ) { _ =>
-        Using.resource(
-          OnnxArenaBot.register(
-            id = DefenderId,
-            model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
-            searchKind = searchKind,
-            config = configObj,
-            difficulty = ArenaDifficulty,
-            description = s"clock-aware model duel over $defenderModel",
-            options = OnnxSearchOptions(
-              statsSink = sink("defender"),
-              rootRescore = rootRescore,
-              preRankWithModel = preRankWithModel,
-              tt = table
-            )
-          )
-        ) { _ =>
-          val results = controls.map { tc =>
-            currentPreset = tc.toString
-            BotMatchRunner.runTimedMatch(
-              ChallengerId,
-              DefenderId,
-              TimedMatchSetup(
-                games,
-                tc,
-                seed = seed,
-                sprtConfig = sprtConfig,
-                botTimeManager = TimeManager(challengerPolicy),
-                baselineTimeManager = TimeManager(defenderPolicy)
-              )
-            )
-          }
-          BotMatchRunner.printTimedSummary(ChallengerId, DefenderId, results)
-          jsonPath.foreach { path =>
-            BotMatchRunner.writeJsonReport(
-              path,
-              BotMatchRunner.timedReportJson(
-                ChallengerId,
-                DefenderId,
-                games,
-                seed,
-                results,
-                Map(
-                  "search"                -> searchKind.id,
-                  "candidateLimit"        -> width,
-                  "challengerModel"       -> challengerModel,
-                  "challengerFeatures"    -> challengerFeatures,
-                  "challengerTimePolicy"  -> challengerPolicy.id,
-                  "defenderModel"         -> defenderModel,
-                  "defenderFeatures"      -> defenderFeatures,
-                  "defenderTimePolicy"    -> defenderPolicy.id,
-                  "rootRescoreModel"      -> rescoreModel.getOrElse("disabled"),
-                  "rootRescoreFeatures"   -> rescoreModel.fold("n/a")(_ => activeRescoreFeatures),
-                  "rootRescoreWeight"     -> rescoreModel.fold("n/a")(_ => activeRescoreWeight.toString),
-                  "preRankWithModel"      -> preRankWithModel.toString,
-                  "transpositionCapacity" -> ttCapacity.fold("disabled")(_.toString),
-                  "statsOut"              -> statsPath.getOrElse("disabled")
-                )
-              )
-            )
-          }
-        }
       }
     finally
+      challengerBot match
+        case c: AutoCloseable => c.close()
+        case _                => ()
+      defenderBot match
+        case c: AutoCloseable => c.close()
+        case _                => ()
       statsWriter.foreach { writer =>
         writer.close()
         if writer.checkError() then

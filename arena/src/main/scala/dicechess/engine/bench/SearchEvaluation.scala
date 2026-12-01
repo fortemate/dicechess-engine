@@ -332,11 +332,12 @@ private[bench] object SearchEvaluation:
   def run(
       fixtures: SearchFixtureSet,
       baselineId: String,
-      candidateId: String
+      candidateId: String,
+      registry: BotRegistry = BotRegistry.builtIns
   ): Either[String, SearchEvaluationReport] =
     for
-      baseline  <- resolveBot(baselineId, "baseline")
-      candidate <- resolveBot(candidateId, "candidate")
+      baseline  <- resolveBot(baselineId, "baseline", registry)
+      candidate <- resolveBot(candidateId, "candidate", registry)
     yield evaluate(
       fixtures,
       SearchBotIdentity(baseline._1.id, baseline._1.name),
@@ -466,11 +467,15 @@ private[bench] object SearchEvaluation:
       "candidateRegressions"     -> Json.int(summary.candidateRegressions)
     )
 
-  private def resolveBot(id: String, role: String): Either[String, (BotInfo, SearchAlgorithm)] =
+  private def resolveBot(
+      id: String,
+      role: String,
+      registry: BotRegistry
+  ): Either[String, (BotInfo, SearchAlgorithm)] =
     val normalized = id.toLowerCase(Locale.ROOT)
     for
-      algorithm <- BotRegistry.getAlgorithm(normalized).toRight(s"Unknown $role bot '$id'")
-      info      <- BotRegistry.availableBots
+      algorithm <- registry.getAlgorithm(normalized).toRight(s"Unknown $role bot '$id'")
+      info      <- registry.availableBots
         .find(_.id.toLowerCase(Locale.ROOT) == normalized)
         .toRight(s"Metadata for $role bot '$id' was not found")
     yield (info, algorithm)

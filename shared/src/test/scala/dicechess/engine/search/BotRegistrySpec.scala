@@ -3,10 +3,86 @@ package dicechess.engine.search
 
 import dicechess.engine.domain.GameState
 import munit.FunSuite
+import scala.annotation.nowarn
 
+/** @nowarn
+  *   "cat=deprecation"
+  */
+@nowarn("cat=deprecation")
 class BotRegistrySpec extends FunSuite:
   override def beforeEach(context: BeforeEach): Unit =
     BotRegistry.reset()
+
+  // === Tests for the new immutable API ===
+
+  test("builtIns provides the 7 built-in bots sorted by difficulty") {
+    val bots = BotRegistry.builtIns.availableBots
+
+    assertEquals(bots.size, 7)
+    assertEquals(bots(0).id, "random")
+    assertEquals(bots(6).id, "monte-carlo")
+  }
+
+  test("builtIns.getAlgorithm looks up bots case-insensitively") {
+    assertEquals(BotRegistry.builtIns.getAlgorithm("greedy"), Some(GreedySearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("GREEDY"), Some(GreedySearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("unknown"), None)
+  }
+
+  test("withCustomBot creates a new registry containing the custom bot") {
+    val customInfo = BotInfo("custom-bot", "Custom Bot", "A custom bot", 8, true)
+    val registry   = BotRegistry.builtIns.withCustomBot(customInfo, RandomSearch)
+
+    assertEquals(registry.getAlgorithm("custom-bot"), Some(RandomSearch))
+    assertEquals(registry.availableBots.size, 8)
+    // Original registry is unchanged
+    assertEquals(BotRegistry.builtIns.availableBots.size, 7)
+    assertEquals(BotRegistry.builtIns.getAlgorithm("custom-bot"), None)
+  }
+
+  test("withCustomBot replaces an existing bot under the same id") {
+    val customInfo = BotInfo("greedy", "Custom Greedy", "Replaces built-in greedy", 9, false)
+    val registry   = BotRegistry.builtIns.withCustomBot(customInfo, AggressiveSearch)
+
+    assertEquals(registry.getAlgorithm("greedy"), Some(AggressiveSearch))
+    assertEquals(registry.availableBots.size, 7) // still 7, just replaced
+    // Original registry is unchanged
+    assertEquals(BotRegistry.builtIns.getAlgorithm("greedy"), Some(GreedySearch))
+  }
+
+  test("withoutBot removes a bot and returns a new registry") {
+    val registry = BotRegistry.builtIns.withoutBot("monte-carlo")
+
+    assertEquals(registry.getAlgorithm("monte-carlo"), None)
+    assertEquals(registry.availableBots.size, 6)
+    // Original registry is unchanged
+    assertEquals(BotRegistry.builtIns.getAlgorithm("monte-carlo"), Some(MonteCarloSearch))
+    assertEquals(BotRegistry.builtIns.availableBots.size, 7)
+  }
+
+  test("withoutBot is a no-op for non-existent bots") {
+    val registry = BotRegistry.builtIns.withoutBot("non-existent")
+
+    assertEquals(registry.availableBots.size, 7)
+  }
+
+  test("containsBot checks membership case-insensitively") {
+    assert(BotRegistry.builtIns.containsBot("greedy"))
+    assert(BotRegistry.builtIns.containsBot("GREEDY"))
+    assert(!BotRegistry.builtIns.containsBot("unknown"))
+  }
+
+  test("immutable registries can be chained") {
+    val registry = BotRegistry.builtIns
+      .withCustomBot(BotInfo("bot-a", "Bot A", "A", 8, true), RandomSearch)
+      .withCustomBot(BotInfo("bot-b", "Bot B", "B", 9, true), GreedySearch)
+      .withoutBot("monte-carlo")
+
+    assertEquals(registry.getAlgorithm("bot-a"), Some(RandomSearch))
+    assertEquals(registry.getAlgorithm("bot-b"), Some(GreedySearch))
+    assertEquals(registry.getAlgorithm("monte-carlo"), None)
+    assertEquals(registry.availableBots.size, 8) // 7 built-ins - 1 removed + 2 added
+  }
 
   test("availableBots returns a list of configured bots sorted by difficulty") {
     val bots = BotRegistry.availableBots

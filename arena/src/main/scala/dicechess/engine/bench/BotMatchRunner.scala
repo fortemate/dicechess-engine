@@ -28,7 +28,7 @@ object BotMatchRunner:
       (baseBotId, opponentOptStr, gamesPerColor, seed, jsonPath, fenOptStr) =>
         val opponentBotId = opponentOptStr.filter(_.nonEmpty)
         val startFen      = fenOptStr.getOrElse(StartFen)
-        try runArena(baseBotId, opponentBotId, gamesPerColor, startFen, seed, jsonPath)
+        try runArena(baseBotId, opponentBotId, gamesPerColor, startFen, seed, jsonPath, BotRegistry.builtIns)
         catch
           case e: Exception =>
             System.err.println(e.getMessage)
@@ -46,7 +46,8 @@ object BotMatchRunner:
       gamesPerColor: Int,
       startFen: String,
       seed: Long = 42L,
-      jsonPath: Option[String] = None
+      jsonPath: Option[String] = None,
+      registry: BotRegistry = BotRegistry.builtIns
   ): Unit =
     if gamesPerColor <= 0 then sys.error(s"Invalid gamesPerColor '$gamesPerColor'. Must be greater than 0.")
     if WebhookBot.isWebhookId(baseBotId) || opponentBotId.exists(WebhookBot.isWebhookId) then
@@ -55,12 +56,12 @@ object BotMatchRunner:
     val parsedFen =
       FenParser.parse(startFen).getOrElse(sys.error(s"Invalid start FEN: $startFen"))
 
-    val baseAlgorithmOpt = BotRegistry.getAlgorithm(baseBotId)
+    val baseAlgorithmOpt = registry.getAlgorithm(baseBotId)
     if baseAlgorithmOpt.isEmpty then sys.error(s"Baseline bot with ID '$baseBotId' not found in BotRegistry!")
 
     val baseAlgorithm = baseAlgorithmOpt.get
     val baseBotIdNorm = baseBotId.toLowerCase
-    val baseBotInfo   = BotRegistry.availableBots
+    val baseBotInfo   = registry.availableBots
       .find(_.id.toLowerCase == baseBotIdNorm)
       .getOrElse {
         sys.error(
@@ -77,14 +78,14 @@ object BotMatchRunner:
 
     val opponents = opponentBotId match
       case Some(id) =>
-        BotRegistry.availableBots
+        registry.availableBots
           .find(_.id.toLowerCase == id.toLowerCase)
           .map(List(_))
           .getOrElse(sys.error(s"Opponent bot with ID '$id' not found!"))
-      case None => BotRegistry.availableBots
+      case None => registry.availableBots
 
     val results = for opponentInfo <- opponents yield
-      val opponentAlgo = BotRegistry.getAlgorithm(opponentInfo.id).get
+      val opponentAlgo = registry.getAlgorithm(opponentInfo.id).get
       val matchResult  = runMatch(opponentAlgo, baseAlgorithm, gamesPerColor, parsedFen, seed)
       (opponentInfo, matchResult)
 
@@ -406,11 +407,11 @@ object BotMatchRunner:
     * ownership handshake run immediately so a dead or misconfigured endpoint aborts the run before any game is played);
     * anything else is a [[BotRegistry]] lookup.
     */
-  private def resolveOpponent(id: String): SearchAlgorithm =
+  private def resolveOpponent(id: String, registry: BotRegistry): SearchAlgorithm =
     if WebhookBot.isWebhookId(id) then
       val bot = WebhookBot.fromEnv(id)
       bot.handshake().fold(reason => sys.error(s"webhook handshake with $id failed: $reason"), _ => bot)
-    else BotRegistry.getAlgorithm(id).getOrElse(sys.error(s"Bot '$id' not found"))
+    else registry.getAlgorithm(id).getOrElse(sys.error(s"Bot '$id' not found"))
 
   /** Runs a time-controlled match: `botUnderTestId` vs `baselineId`, `gamesPerColor` games on each side, under `tc`.
     *
@@ -436,9 +437,14 @@ object BotMatchRunner:
   private[bench] def runTimedMatch(
       botUnderTestId: String,
       baselineId: String,
-      setup: TimedMatchSetup
+      setup: TimedMatchSetup,
+      registry: BotRegistry = BotRegistry.builtIns
   ): TimedMatchResult =
-    runTimedMatch(resolveOpponent(botUnderTestId), resolveOpponent(baselineId), setup)
+    runTimedMatch(
+      resolveOpponent(botUnderTestId, registry),
+      resolveOpponent(baselineId, registry),
+      setup
+    )
 
   private def validateTimedMatchResume(resume: TimedMatchResume, gamesPerColor: Int): Unit =
     val invalidResumeIndex = resume.observations.zipWithIndex.collectFirst {

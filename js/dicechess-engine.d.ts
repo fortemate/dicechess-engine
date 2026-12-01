@@ -93,7 +93,11 @@ export interface BestMoveResult {
 
 export interface DiceChessApi {
     /**
-     * Returns metadata for all registered search algorithms.
+     * Returns metadata for all built-in search algorithms.
+     *
+     * Only the engine's built-in bots are returned; runtime-registered bots (via `registerOpeningBookBot` or
+     * `registerTacticianBot`) are not included in this list. However, registered bots remain resolvable by
+     * `getBestMove` and the other strategy methods, which continue to support the deprecated mutable registry.
      */
     getAvailableBots(): { id: string, name: string, description: string, difficulty: number, isExperimental: boolean }[];
 
@@ -206,6 +210,11 @@ export interface DiceChessApi {
 
     /**
      * Registers a runtime bot that consults an opening book before delegating to an existing bot.
+     *
+     * @deprecated Uses the deprecated mutable BotRegistry API and will be removed in a future major release.
+     * The registered bot remains resolvable by `getBestMove` but is not included in `getAvailableBots`,
+     * which returns built-in bots only.
+     *
      * `tsvString` contains tab-separated lines mapping canonical keys
      * ("<placement> <color> <castling> <enPassant> <dice>") to comma-separated moves ("e2e4,f1c4").
      * The decorated bot wraps `baseBotId` and is exposed under `newBotId` for later `getBestMove` calls.
@@ -213,7 +222,13 @@ export interface DiceChessApi {
      */
     registerOpeningBookBot(tsvString: string, baseBotId: string, newBotId: string, newBotName: string): boolean;
 
-    /** Registers an experimental Tactician with explicit settings. Existing bot ids cannot be replaced. */
+    /**
+     * Registers an experimental Tactician with explicit settings. Existing bot ids cannot be replaced.
+     *
+     * @deprecated Uses the deprecated mutable BotRegistry API and will be removed in a future major release.
+     * The registered bot remains resolvable by `getBestMove` but is not included in `getAvailableBots`,
+     * which returns built-in bots only.
+     */
     registerTacticianBot(config: TacticianConfig, newBotId: string, newBotName: string): boolean;
 
     /**

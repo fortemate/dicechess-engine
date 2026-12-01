@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package dicechess.engine.bench
 
+import scala.util.Using
+
 import com.monovore.decline.*
 import cats.implicits.*
 
@@ -31,28 +33,35 @@ object OnnxArenaRunner:
         (modelPath, opponentId, games, featureSet, seed) =>
           val extractFeatures = ArenaOptions.extractFeatures(featureSet)
 
-          val opponentInfo = BotRegistry.availableBots
+          val opponentInfo = BotRegistry.builtIns.availableBots
             .find(_.id.equalsIgnoreCase(opponentId))
             .getOrElse(sys.error(s"Unknown opponent bot '$opponentId'"))
 
-          val onnxId       = "onnx-eval"
-          val bot          = new OnnxEvalSearch(modelPath, extractFeatures)
-          val registration = BotRegistry.registerCustomBot(
-            BotInfo(
-              id = onnxId,
-              name = "ONNX LightGBM Eval",
-              description = s"One-ply search scored by an externally-trained LightGBM model ($modelPath)",
-              difficulty = opponentInfo.difficulty,
-              isExperimental = true
-            ),
-            bot
-          )
-          try
+          val onnxId = "onnx-eval"
+          val bot    = new OnnxEvalSearch(modelPath, extractFeatures)
+          Using.resource(bot) { _ =>
+            val registry = BotRegistry.builtIns.withCustomBot(
+              BotInfo(
+                id = onnxId,
+                name = "ONNX LightGBM Eval",
+                description = s"One-ply search scored by an externally-trained LightGBM model ($modelPath)",
+                difficulty = opponentInfo.difficulty,
+                isExperimental = true
+              ),
+              bot
+            )
             println(s"Loaded ONNX model from $modelPath (features=$featureSet)")
             // Opponent as baseline, ONNX bot as the measured side: the table row is the model's stats.
-            BotMatchRunner
-              .runArena(opponentInfo.id, Some(onnxId), games, BotMatchRunner.StartFen, seed = seed, jsonPath = None)
-          finally registration.close() // unregisters onnx-eval and closes the ONNX session (registration wraps `bot`)
+            BotMatchRunner.runArena(
+              opponentInfo.id,
+              Some(onnxId),
+              games,
+              BotMatchRunner.StartFen,
+              seed = seed,
+              jsonPath = None,
+              registry
+            )
+          } // closes the ONNX session when the run finishes
       }
     }
     ArenaOptions.runCommand(command, args)

@@ -86,7 +86,17 @@ object EndgameSuiteRunner:
       categoryOpt,
       jsonPathOpt
     ).mapN { (candidateBotId, baselineBotId, gamesPerColor, seed, suitePath, categoryFilter, jsonPath) =>
-      try runSuite(candidateBotId, baselineBotId, gamesPerColor, seed, suitePath, categoryFilter, jsonPath)
+      try
+        runSuite(
+          candidateBotId,
+          baselineBotId,
+          gamesPerColor,
+          seed,
+          suitePath,
+          categoryFilter,
+          jsonPath,
+          BotRegistry.builtIns
+        )
       catch
         case e: Exception =>
           System.err.println(s"EndgameSuiteRunner error: ${e.getMessage}")
@@ -101,21 +111,22 @@ object EndgameSuiteRunner:
       seed: Long = 42L,
       suitePath: Option[String] = None,
       categoryFilter: Option[String] = None,
-      jsonPath: Option[String] = None
+      jsonPath: Option[String] = None,
+      registry: BotRegistry = BotRegistry.builtIns
   ): List[PositionMatchSummary] =
     val suite = EndgameBenchmarkCatalog.load(suitePath).fold(err => sys.error(err), identity)
 
-    val candidateAlgo = BotRegistry
+    val candidateAlgo = registry
       .getAlgorithm(candidateBotId)
       .getOrElse(sys.error(s"Candidate bot '$candidateBotId' not found in BotRegistry!"))
-    val baselineAlgo = BotRegistry
+    val baselineAlgo = registry
       .getAlgorithm(baselineBotId)
       .getOrElse(sys.error(s"Baseline bot '$baselineBotId' not found in BotRegistry!"))
 
-    val candidateInfo = BotRegistry.availableBots
+    val candidateInfo = registry.availableBots
       .find(_.id.equalsIgnoreCase(candidateBotId))
       .getOrElse(sys.error(s"Candidate bot info '$candidateBotId' not found"))
-    val baselineInfo = BotRegistry.availableBots
+    val baselineInfo = registry.availableBots
       .find(_.id.equalsIgnoreCase(baselineBotId))
       .getOrElse(sys.error(s"Baseline bot info '$baselineBotId' not found"))
 

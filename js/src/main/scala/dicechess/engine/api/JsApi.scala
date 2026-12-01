@@ -17,6 +17,7 @@ import dicechess.engine.search.{
   TimePolicies
 }
 import scala.util.Random
+import scala.annotation.nowarn
 import scala.scalajs.js
 import scala.scalajs.js.annotation.*
 import scala.scalajs.js.JSConverters.*
@@ -51,14 +52,18 @@ object JsApi:
   @JSExportTopLevel("normalizeChess960Dfen")
   def normalizeChess960Dfen(dfen: String): js.UndefOr[String] = RulesOps.normalizeChess960Dfen(dfen)
 
-  /** Returns all available bots (search algorithms) supported by the engine.
+  /** Returns all available built-in bots (search algorithms) supported by the engine.
+    *
+    * Only the engine's built-in bots are returned; runtime-registered bots (via [[registerOpeningBookBot]] or
+    * [[registerTacticianBot]]) are not included in this list. However, registered bots remain resolvable by
+    * [[getBestMove]] and the other strategy methods, which continue to support the deprecated mutable registry.
     *
     * @return
-    *   An array of bot metadata objects.
+    *   An array of bot metadata objects for the built-in bots.
     */
   @JSExportTopLevel("getAvailableBots")
   def getAvailableBots(): js.Array[js.Dynamic] =
-    BotRegistry.availableBots.map { bot =>
+    BotRegistry.builtIns.availableBots.map { bot =>
       js.Dynamic.literal(
         id = bot.id,
         name = bot.name,
@@ -293,6 +298,11 @@ object JsApi:
 
   /** Registers a runtime bot that consults an opening book before delegating to an existing bot.
     *
+    * @deprecated
+    *   This method uses the deprecated mutable [[BotRegistry]] API and will be removed in a future major release. The
+    *   registered bot remains resolvable by [[getBestMove]] but is not included in [[getAvailableBots]], which returns
+    *   built-in bots only.
+    *
     * `tsvString` is an [[dicechess.engine.search.OpeningBook]] TSV string (canonical key, tab, comma-separated moves);
     * the new bot wraps `baseBotId` with an [[dicechess.engine.search.OpeningBookBot]] and is exposed under `newBotId`
     * for subsequent [[getBestMove]] calls. This lets a host (a private extension, the analytics backend, the trainer)
@@ -302,6 +312,10 @@ object JsApi:
     * @return
     *   `true` when the base bot exists and the TSV parses (the bot is registered); `false` otherwise (no change).
     */
+  /** @nowarn
+    *   "cat=deprecation"
+    */
+  @nowarn("cat=deprecation")
   @JSExportTopLevel("registerOpeningBookBot")
   def registerOpeningBookBot(
       tsvString: String,
@@ -332,7 +346,16 @@ object JsApi:
 
   /** Registers an experimental Tactician under an unused id, with an explicit host-supplied profile. Returns false for
     * malformed settings or an existing id; built-in opponents are never replaced.
+    *
+    * @deprecated
+    *   This method uses the deprecated mutable [[BotRegistry]] API and will be removed in a future major release. The
+    *   registered bot remains resolvable by [[getBestMove]] but is not included in [[getAvailableBots]], which returns
+    *   built-in bots only.
     */
+  /** @nowarn
+    *   "cat=deprecation"
+    */
+  @nowarn("cat=deprecation")
   @JSExportTopLevel("registerTacticianBot")
   def registerTacticianBot(config: js.Dynamic, newBotId: String, newBotName: String): Boolean =
     val parsed = Option(config.asInstanceOf[AnyRef])
@@ -640,6 +663,15 @@ object JsApi:
         }
       }
 
+  /** Resolves the search algorithm from the options object.
+    *
+    * Resolves from built-in bots first; falls back to the deprecated mutable registry for backward compatibility with
+    * runtime-registered bots. If neither contains the algorithm, falls back to the default algorithm.
+    */
+  /** @nowarn
+    *   "cat=deprecation"
+    */
+  @nowarn("cat=deprecation")
   private def resolveAlgorithm(options: js.UndefOr[js.Dynamic]): dicechess.engine.search.SearchAlgorithm =
     val algoName = options.toOption
       .filter(Option(_).isDefined)
@@ -649,7 +681,10 @@ object JsApi:
         else None
       }
       .getOrElse("greedy")
-    BotRegistry.getAlgorithm(algoName).getOrElse(BotRegistry.defaultAlgorithm)
+    BotRegistry.builtIns
+      .getAlgorithm(algoName)
+      .orElse(BotRegistry.getAlgorithm(algoName))
+      .getOrElse(BotRegistry.defaultAlgorithm)
 
 /** A JavaScript object exposes its methods to consumers on both the JS and Wasm backends. */
 @JSExportTopLevel("DiceChess")

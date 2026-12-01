@@ -2,12 +2,14 @@
 package dicechess.engine.bench
 
 import java.nio.file.Files
+import scala.annotation.nowarn
 import scala.concurrent.duration.*
 
 import dicechess.engine.json.Json
 import dicechess.engine.search.BotRegistry
 import munit.FunSuite
 
+@nowarn("cat=deprecation")
 class OnnxDepthScenarioRunnerSpec extends FunSuite:
 
   override def munitTimeout: Duration = 3.minutes

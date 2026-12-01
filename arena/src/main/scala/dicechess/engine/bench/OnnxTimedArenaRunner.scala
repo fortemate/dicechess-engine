@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package dicechess.engine.bench
 
-import scala.util.Using
-
 import com.monovore.decline.*
 import cats.implicits.*
 
@@ -51,7 +49,7 @@ object OnnxTimedArenaRunner:
         timePolicyOpt("bot-time-policy", "ONNX bot"),
         timePolicyOpt("baseline-time-policy", "baseline")
       ).mapN { (modelPath, featureSet, baseline, games, candidateLimit, presets, seed, botPolicy, baselinePolicy) =>
-        val baselineInfo = BotRegistry.availableBots
+        val baselineInfo = BotRegistry.builtIns.availableBots
           .find(_.id.equalsIgnoreCase(baseline))
           .getOrElse(sys.error(s"Baseline bot with ID '$baseline' not found in BotRegistry!"))
 
@@ -63,7 +61,7 @@ object OnnxTimedArenaRunner:
         val sink: dicechess.engine.search.RootSearchStats => Unit =
           s => statsWriter.foreach(w => w.println(s"$currentPreset\t$s"))
         try
-          val bot = OnnxArenaBot.register(
+          val (botInfo, bot) = OnnxArenaBot.build(
             id = botId,
             model = OnnxArenaBot.ModelSpec(modelPath, featureSet),
             // This runner is the 2-ply counterpart of OnnxExpectimaxArenaRunner by definition; one ply is offered by
@@ -74,7 +72,8 @@ object OnnxTimedArenaRunner:
             description = s"clock-aware timed arena over $modelPath",
             options = OnnxSearchOptions(statsSink = sink)
           )
-          Using.resource(bot) { _ =>
+          try
+            val registry = BotRegistry.builtIns.withCustomBot(botInfo, bot)
             println(
               s"Timed arena: $modelPath (features=$featureSet, K=$candidateLimit) vs $baseline, controls=$presets, seed=$seed"
             )
@@ -91,11 +90,15 @@ object OnnxTimedArenaRunner:
                     seed = seed,
                     botTimeManager = TimeManager(botPolicy),
                     baselineTimeManager = TimeManager(baselinePolicy)
-                  )
+                  ),
+                  registry
                 )
               }
             BotMatchRunner.printTimedSummary(botId, baseline, results)
-          }
+          finally
+            bot match
+              case c: AutoCloseable => c.close()
+              case _                => ()
         finally
           // A measurement file that silently lost lines is worse than no file: PrintWriter swallows I/O failures,
           // so close in all exit paths and surface any accumulated error explicitly.

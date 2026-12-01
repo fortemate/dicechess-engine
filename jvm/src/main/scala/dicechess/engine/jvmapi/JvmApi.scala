@@ -3,17 +3,20 @@ package dicechess.engine.jvmapi
 
 import dicechess.engine.domain.*
 import dicechess.engine.search.{
+  BotInfo,
   BotRegistry,
   Chess960TurnGenerator,
   ConfiguredTurns,
   Evaluator,
   KingThreat,
   TacticianConfig,
+  TacticianSearch,
   TimeBudgetedSearch,
   TurnGenerator
 }
 
 import java.util as ju
+import scala.annotation.nowarn
 import scala.jdk.CollectionConverters.*
 import scala.util.Random
 
@@ -332,23 +335,49 @@ object JvmApi:
   def threatWeight(dfen: String, targetSquare: String): Int =
     threatWeight(parseDfen(dfen), targetSquare, 3)
 
-  /** The ids of every bot currently registered, ordered from weakest to strongest — the valid arguments for
+  /** The ids of every bot in the given registry, ordered from weakest to strongest — the valid arguments for
     * [[bestTurn]].
-    *
-    * The list is a snapshot: the registry is a process-wide singleton that a host can add to at runtime, so a bot
-    * registered by other code in the same JVM appears here too.
     */
+  def algorithms(registry: BotRegistry): ju.List[String] =
+    registry.availableBots.map(_.id).asJava
+
+  /** @nowarn
+    *   "cat=deprecation"
+    */
+  @nowarn("cat=deprecation")
   def algorithms(): ju.List[String] =
     BotRegistry.availableBots.map(_.id).asJava
 
-  /** Registers a Tactician search for later [[bestTurn]] calls, using an explicit host-supplied profile. All arguments
-    * are ordinary Java primitives or strings. There is no default profile.
+  /** Creates a new registry with a Tactician search added under `newBotId`, using an explicit host-supplied profile.
+    * All arguments are ordinary Java primitives or strings. There is no default profile.
     *
-    * Returns `false` for invalid settings, blank identities or an occupied case-insensitive id. A successful
-    * registration lasts for the process lifetime and appears in [[algorithms]]. Existing bots are never replaced. The
-    * candidate limit bounds tactical rescoring, not legal-turn generation or total elapsed time; the search is
-    * synchronous and ignores [[bestTurn]]'s time budget.
+    * Returns `None` for invalid settings, blank identities or an occupied case-insensitive id. The returned registry is
+    * immutable: pass it explicitly to [[bestTurn]] or keep it for later use. Existing registries are never modified.
     */
+  def withTacticianBot(
+      registry: BotRegistry,
+      candidateLimit: Int,
+      kingThreatCp: Int,
+      kingDangerCp: Int,
+      hangingWeight: Double,
+      newBotId: String,
+      newBotName: String
+  ): Option[BotRegistry] =
+    if candidateLimit <= 0 || kingThreatCp < 0 || kingDangerCp < 0 then None
+    else if !hangingWeight.isFinite || hangingWeight < 0 then None
+    else if registry.containsBot(newBotId) then None
+    else
+      val valid = Option(newBotId).exists(_.trim.nonEmpty) && Option(newBotName).exists(_.trim.nonEmpty)
+      if !valid then None
+      else
+        val profile = TacticianConfig(candidateLimit, kingThreatCp, kingDangerCp, hangingWeight)
+        val info    = BotInfo(newBotId, newBotName, "Experimental roll-aware tactical search.", 7, true)
+        Some(registry.withCustomBot(info, new TacticianSearch(profile)))
+
+  /** @nowarn
+    *   "cat=deprecation"
+    */
+  @nowarn("cat=deprecation")
   def registerTacticianBot(
       candidateLimit: Int,
       kingThreatCp: Int,
@@ -401,6 +430,52 @@ object JvmApi:
     * @throws IllegalArgumentException
     *   if no bot is registered under `algorithmId`, or `timeBudgetMs` is not positive
     */
+  /** [[bestTurn]] with an explicit registry and thinking time.
+    *
+    * @param registry
+    *   the bot registry to look up `algorithmId` in; pass `BotRegistry.builtIns` for the default built-in bots, or a
+    *   custom registry created via [[withTacticianBot]] or `BotRegistry.builtIns.withCustomBot`
+    */
+  def bestTurn(
+      state: GameState,
+      algorithmId: String,
+      timeBudgetMs: Long,
+      registry: BotRegistry
+  ): ju.Optional[ScoredTurn] =
+    val algorithm = registry.getAlgorithm(algorithmId)
+    // Not an Either: an unknown id is a caller bug (a typo, or a bot never registered), reported the way parseDfen
+    // reports an unparsable DFEN — as an exception a Java caller can catch.
+    require(
+      algorithm.isDefined,
+      s"Unknown algorithm id: $algorithmId. Registered: ${registry.availableBots.map(_.id).mkString(", ")}"
+    )
+    require(timeBudgetMs > 0, s"timeBudgetMs must be positive, got $timeBudgetMs")
+
+    val chosen = algorithm.flatMap {
+      case budgeted: TimeBudgetedSearch =>
+        val deadlineNanos = System.nanoTime() + timeBudgetMs * NanosPerMilli
+        budgeted.findBestMove(state, deadlineNanos, Random())
+      case fixedCost => fixedCost.findBestMove(state)
+    }
+
+    chosen match
+      case None         => ju.Optional.empty[ScoredTurn]
+      case Some(scored) =>
+        val finalState = scored.moves.foldLeft(state)(_.makeMove(_))
+        ju.Optional.of(ScoredTurn(scored.moves.map(_.toUci).asJava, finalState, scored.score))
+
+  /** [[bestTurn]] with an explicit registry and default time budget.
+    *
+    * @param registry
+    *   the bot registry to look up `algorithmId` in
+    */
+  def bestTurn(state: GameState, algorithmId: String, registry: BotRegistry): ju.Optional[ScoredTurn] =
+    bestTurn(state, algorithmId, DefaultTimeBudgetMs, registry)
+
+  /** @nowarn
+    *   "cat=deprecation"
+    */
+  @nowarn("cat=deprecation")
   def bestTurn(state: GameState, algorithmId: String, timeBudgetMs: Long): ju.Optional[ScoredTurn] =
     val algorithm = BotRegistry.getAlgorithm(algorithmId)
     // Not an Either: an unknown id is a caller bug (a typo, or a bot never registered), reported the way parseDfen

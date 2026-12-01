@@ -3,14 +3,20 @@ package dicechess.engine.api
 
 import scala.scalajs.js
 import munit.FunSuite
+import scala.annotation.nowarn
 import dicechess.engine.domain.*
 import dicechess.engine.search.{ClockState, OpeningBook, TimeManager, TimePolicies, TurnGenerator}
 
+/** @nowarn
+  *   "cat=deprecation"
+  */
+@nowarn("cat=deprecation")
 class JsApiSpec extends FunSuite:
 
-  test("getAvailableBots: returns a list of supported bots") {
+  test("getAvailableBots: returns only the built-in bots") {
     val bots = JsApi.getAvailableBots().toList
-    assert(bots.nonEmpty)
+    // BotRegistry has 7 built-in bots; runtime-registered bots are not included.
+    assertEquals(bots.length, 7)
 
     val randomBot = bots.find(_.id.asInstanceOf[String] == "random").get
     assertEquals(randomBot.name.asInstanceOf[String], "Random")
@@ -19,6 +25,10 @@ class JsApiSpec extends FunSuite:
     val greedyBot = bots.find(_.id.asInstanceOf[String] == "greedy").get
     assertEquals(greedyBot.name.asInstanceOf[String], "Greedy")
     assertEquals(greedyBot.difficulty.asInstanceOf[Int], 4)
+
+    val monteCarloBot = bots.find(_.id.asInstanceOf[String] == "monte-carlo").get
+    assertEquals(monteCarloBot.name.asInstanceOf[String], "Monte-Carlo")
+    assertEquals(monteCarloBot.difficulty.asInstanceOf[Int], 7)
   }
 
   test("getAvailableTimePolicies: returns stable built-in policy ids") {
@@ -279,7 +289,7 @@ class JsApiSpec extends FunSuite:
     assertEquals(JsApi.canonicalKey("not-a-fen").toOption, None)
   }
 
-  test("registerOpeningBookBot: registers a decorator that plays the booked move; rejects bad input") {
+  test("registerOpeningBookBot: registered bot plays booked moves via getBestMove; rejects bad input") {
     try
       val dfen   = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 BPR"
       val state  = FenParser.parse(dfen).toOption.get
@@ -291,6 +301,12 @@ class JsApiSpec extends FunSuite:
       assert(!JsApi.registerOpeningBookBot(tsv, "no-such-bot", "x", "X"))                 // unknown base bot
       assert(!JsApi.registerOpeningBookBot("not tsv\tformat\textra", "greedy", "y", "Y")) // malformed TSV
 
+      // The registered bot is visible in the deprecated mutable registry (backward compatibility).
+      assert(dicechess.engine.search.BotRegistry.getAlgorithm("greedy-book-test").isDefined)
+      // But getAvailableBots returns built-ins only.
+      assert(!JsApi.getAvailableBots().exists(b => b.id.asInstanceOf[String] == "greedy-book-test"))
+
+      // getBestMove finds the registered bot via the deprecated fallback and plays the booked moves.
       val result = JsApi.getBestMove(dfen, js.Dynamic.literal(algorithm = "greedy-book-test"))
       val played = result.moves
         .asInstanceOf[js.Array[js.Dynamic]]
@@ -300,7 +316,7 @@ class JsApiSpec extends FunSuite:
     finally dicechess.engine.search.BotRegistry.reset()
   }
 
-  test("registerTacticianBot: a configured experimental bot plays while existing opponents remain intact") {
+  test("registerTacticianBot: registered bot plays via getBestMove; built-ins intact; not listed in getAvailableBots") {
     val registry   = dicechess.engine.search.BotRegistry
     val aggressive = registry.getAlgorithm("aggressive").get
     try
@@ -310,15 +326,15 @@ class JsApiSpec extends FunSuite:
       assert(!JsApi.registerTacticianBot(config, "tactician-test", "Duplicate"))
       assert(!JsApi.registerTacticianBot(config, "TACTICIAN-TEST", "Case-insensitive duplicate"))
       assert(registry.getAlgorithm("aggressive").get eq aggressive)
+      // Registered bots are not listed by getAvailableBots (built-ins only).
+      assert(!JsApi.getAvailableBots().exists(b => b.id.asInstanceOf[String] == "tactician-test"))
+      // But the bot is still findable via the deprecated mutable registry path.
+      assert(dicechess.engine.search.BotRegistry.getAlgorithm("tactician-test").isDefined)
+      // getBestMove finds the registered bot via the deprecated fallback and uses it to play.
       val result = JsApi.getBestMove("7k/8/8/8/8/8/8/K6R w - - 0 1 R", js.Dynamic.literal(algorithm = "tactician-test"))
       val moves  = result.moves.asInstanceOf[js.Array[js.Dynamic]]
       assertEquals(moves.length, 1)
       assertEquals(moves.head.to.asInstanceOf[String], "h8")
-      assert(
-        JsApi
-          .getAvailableBots()
-          .exists(b => b.id.asInstanceOf[String] == "tactician-test" && b.isExperimental.asInstanceOf[Boolean])
-      )
     finally registry.reset()
   }
 
