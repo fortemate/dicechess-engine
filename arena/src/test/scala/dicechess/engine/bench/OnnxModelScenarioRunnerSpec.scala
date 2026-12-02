@@ -52,7 +52,7 @@ class OnnxModelScenarioRunnerSpec extends FunSuite:
   test("registers both sides under distinct ids"):
     assertNotEquals(OnnxModelScenarioRunner.ChallengerId, OnnxModelScenarioRunner.DefenderId)
 
-  test("evaluates twice, records immutable setup, and removes both registrations"):
+  test("evaluates twice without adding either bot to the legacy registry"):
     val jsonOut     = Files.createTempFile("onnx-model-scenario", ".json")
     val fixturesOut = Files.createTempFile("onnx-model-scenario-fixtures", ".json")
     val output      = new java.io.ByteArrayOutputStream()
@@ -87,13 +87,13 @@ class OnnxModelScenarioRunnerSpec extends FunSuite:
 
       val first = evaluate()
       assert(first.isRight, first)
-      assertEquals(BotRegistry.getAlgorithm(OnnxModelScenarioRunner.ChallengerId), None)
-      assertEquals(BotRegistry.getAlgorithm(OnnxModelScenarioRunner.DefenderId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxModelScenarioRunner.ChallengerId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxModelScenarioRunner.DefenderId), None)
 
       val second = evaluate()
       assert(second.isRight, second)
-      assertEquals(BotRegistry.getAlgorithm(OnnxModelScenarioRunner.ChallengerId), None)
-      assertEquals(BotRegistry.getAlgorithm(OnnxModelScenarioRunner.DefenderId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxModelScenarioRunner.ChallengerId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxModelScenarioRunner.DefenderId), None)
 
       val stdout = output.toString
       assert(stdout.contains("Model scenario evaluation:"), stdout)

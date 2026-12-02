@@ -43,18 +43,18 @@ the terminal-win sentinel, including under extreme finite profile settings.
 | `kingDangerCp` | Penalty for opponent capture coverage | Nonnegative integer |
 | `hangingWeight` | Multiplier for hanging-material balance | Finite, nonnegative number |
 
-Scala callers construct `TacticianConfig` and `TacticianSearch` directly. To
-expose a configured search through registry-based APIs, call
-`BotRegistry.registerTacticianBot(config, id, name)`. It returns a removable
-`Registration` on success and `None` for a missing profile, blank identity or
-occupied case-insensitive id. Closing that registration removes the entry.
+Scala callers can use `BotRegistry.builtIns.withTacticianBot(config, id, name)`
+to derive a registry. It returns `None` for a missing profile, blank identity or
+occupied id. Pass the derived registry to bot listing and search calls.
 
-Java and Kotlin callers use
-[`JvmApi.registerTacticianBot`](/dicechess-engine/architecture/jvm-api/#registertacticianbot).
-JavaScript callers use
-[`DiceChess.registerTacticianBot`](/dicechess-engine/architecture/javascript-api/#registertacticianbot).
-These facade methods return a boolean and retain successful registrations for
-the process lifetime. Existing bots and the default algorithm are preserved.
+Java callers can use
+[`JvmApi.withTacticianBot`](/dicechess-engine/architecture/jvm-api/#withtacticianbot),
+which returns an `Optional<BotRegistry>`.
+JavaScript and WebAssembly callers can use
+[`DiceChess.withTacticianBot`](/dicechess-engine/architecture/javascript-api/#withtacticianbot),
+which returns a `BotRegistry` or `undefined`. Keep the derived registry and pass it
+to subsequent bot listing and search calls. Calls that omit the registry use
+the process-wide compatibility registry.
 
 ## Work and timing
 

@@ -70,8 +70,18 @@ export interface ClockStateOptions {
     movesToGo?: number;
 }
 
-export interface BestMoveOptions {
+declare const botRegistryBrand: unique symbol;
+
+/** An immutable registry from this engine instance. */
+export interface BotRegistry {
+    readonly [botRegistryBrand]: never;
+}
+
+export interface BotOptions {
     algorithm?: string;
+}
+
+export interface BestMoveOptions extends BotOptions {
     clock?: ClockStateOptions;
     timePolicy?: TimePolicyId;
     timeBudgetMs?: number;
@@ -93,9 +103,9 @@ export interface BestMoveResult {
 
 export interface DiceChessApi {
     /**
-     * Returns metadata for all registered search algorithms.
+     * Lists bots in the supplied registry or, when omitted, the legacy process-wide registry.
      */
-    getAvailableBots(): { id: string, name: string, description: string, difficulty: number, isExperimental: boolean }[];
+    getAvailableBots(registry?: BotRegistry): { id: string, name: string, description: string, difficulty: number, isExperimental: boolean }[];
 
     /**
      * Returns stable ids of the built-in time-management policies.
@@ -210,18 +220,40 @@ export interface DiceChessApi {
      * ("<placement> <color> <castling> <enPassant> <dice>") to comma-separated moves ("e2e4,f1c4").
      * The decorated bot wraps `baseBotId` and is exposed under `newBotId` for later `getBestMove` calls.
      * Returns `true` when registered, `false` when the base bot is unknown or the TSV is malformed.
+     * @deprecated Use withOpeningBookBot and pass the result to bot calls.
      */
     registerOpeningBookBot(tsvString: string, baseBotId: string, newBotId: string, newBotName: string): boolean;
 
-    /** Registers an experimental Tactician with explicit settings. Existing bot ids cannot be replaced. */
+    /**
+     * Registers an experimental Tactician under an unused id with a host-supplied profile.
+     * @deprecated Use withTacticianBot and pass the result to bot calls.
+     */
     registerTacticianBot(config: TacticianConfig, newBotId: string, newBotName: string): boolean;
+
+    /** Returns the immutable registry containing the engine's built-in bots. */
+    builtInBotRegistry(): BotRegistry;
+
+    /** Derives a registry without the given case-insensitive id. Defaults to the built-ins. */
+    withoutBot(id: string, registry?: BotRegistry): BotRegistry;
+
+    /** Adds or replaces a bot with an opening-book decorator. Defaults to the built-ins.
+     * Returns undefined for an unknown base bot or malformed TSV.
+     */
+    withOpeningBookBot(tsvString: string, baseBotId: string, newBotId: string, newBotName: string, registry?: BotRegistry): BotRegistry | undefined;
+
+    /** Adds a configured Tactician under an unused id. Defaults to the built-ins.
+     * Returns undefined for an invalid profile, identity or occupied id.
+     */
+    withTacticianBot(config: TacticianConfig, newBotId: string, newBotName: string, registry?: BotRegistry): BotRegistry | undefined;
 
     /**
      * Computes the best sequence of micro-moves for the given position.
      * `timeBudgetMs`, when positive and supported by the chosen algorithm (e.g. "monte-carlo"),
      * bounds per-move thinking time by a wall-clock deadline; other algorithms ignore it.
+     * With an explicit registry, an unknown id falls back to greedy in that registry.
+     * If greedy is absent too, the result has no moves. Omission uses the legacy registry.
      */
-    getBestMove(dfen: string, options?: BestMoveOptions): BestMoveResult;
+    getBestMove(dfen: string, options?: BestMoveOptions, registry?: BotRegistry): BestMoveResult;
 
     /**
      * Applies a move to the given DFEN and returns the resulting state.
@@ -247,22 +279,22 @@ export interface DiceChessApi {
     /**
      * Determines whether the bot should offer a double before its dice roll.
      */
-    shouldBotOfferDouble(dfen: string, currentStake: number, options?: { algorithm?: string }): boolean;
+    shouldBotOfferDouble(dfen: string, currentStake: number, options?: BotOptions, registry?: BotRegistry): boolean;
 
     /**
      * Determines whether the bot should accept (Take) or decline (Drop) a double from the opponent.
      */
-    shouldBotAcceptDouble(dfen: string, currentStake: number, options?: { algorithm?: string }): boolean;
+    shouldBotAcceptDouble(dfen: string, currentStake: number, options?: BotOptions, registry?: BotRegistry): boolean;
 
     /**
      * Determines whether the bot should offer a draw.
      */
-    shouldBotOfferDraw(dfen: string, options?: { algorithm?: string }): boolean;
+    shouldBotOfferDraw(dfen: string, options?: BotOptions, registry?: BotRegistry): boolean;
 
     /**
      * Determines whether the bot should accept a draw offered by the opponent.
      */
-    shouldBotAcceptDraw(dfen: string, options?: { algorithm?: string }): boolean;
+    shouldBotAcceptDraw(dfen: string, options?: BotOptions, registry?: BotRegistry): boolean;
 
     /**
      * Estimates pre-roll equity with a Rao-Blackwellized Monte-Carlo rollout.
@@ -280,6 +312,16 @@ export interface DiceChessApi {
 }
 
 export const DiceChess: DiceChessApi;
+export const builtInBotRegistry: DiceChessApi["builtInBotRegistry"];
+export const withOpeningBookBot: DiceChessApi["withOpeningBookBot"];
+export const withTacticianBot: DiceChessApi["withTacticianBot"];
+export const withoutBot: DiceChessApi["withoutBot"];
+export const getAvailableBots: DiceChessApi["getAvailableBots"];
+export const getBestMove: DiceChessApi["getBestMove"];
+export const shouldBotOfferDouble: DiceChessApi["shouldBotOfferDouble"];
+export const shouldBotAcceptDouble: DiceChessApi["shouldBotAcceptDouble"];
+export const shouldBotOfferDraw: DiceChessApi["shouldBotOfferDraw"];
+export const shouldBotAcceptDraw: DiceChessApi["shouldBotAcceptDraw"];
 export const getLegalTurnTree: DiceChessApi["getLegalTurnTree"];
 export const getPlayableDice: DiceChessApi["getPlayableDice"];
 export const applyMove: DiceChessApi["applyMove"];

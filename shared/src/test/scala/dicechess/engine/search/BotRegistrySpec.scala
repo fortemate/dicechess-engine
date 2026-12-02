@@ -3,13 +3,15 @@ package dicechess.engine.search
 
 import dicechess.engine.domain.GameState
 import munit.FunSuite
+import scala.annotation.nowarn
 
+@nowarn("cat=deprecation") // Exercises the mutable compatibility API as well as immutable registries.
 class BotRegistrySpec extends FunSuite:
   override def beforeEach(context: BeforeEach): Unit =
     BotRegistry.reset()
 
   test("availableBots returns a list of configured bots sorted by difficulty") {
-    val bots = BotRegistry.availableBots
+    val bots = BotRegistry.builtIns.availableBots
 
     assertEquals(bots.size, 7)
     assertEquals(bots(0).id, "random")
@@ -35,31 +37,45 @@ class BotRegistrySpec extends FunSuite:
   }
 
   test("getAlgorithm returns the correct algorithm for a given id (case-insensitive)") {
-    assertEquals(BotRegistry.getAlgorithm("random"), Some(RandomSearch))
-    assertEquals(BotRegistry.getAlgorithm("RANDOM"), Some(RandomSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("random"), Some(RandomSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("RANDOM"), Some(RandomSearch))
 
-    assertEquals(BotRegistry.getAlgorithm("random-king-capture"), Some(RandomKingCaptureSearch))
-    assertEquals(BotRegistry.getAlgorithm("RANDOM-KING-CAPTURE"), Some(RandomKingCaptureSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("random-king-capture"), Some(RandomKingCaptureSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("RANDOM-KING-CAPTURE"), Some(RandomKingCaptureSearch))
 
-    assertEquals(BotRegistry.getAlgorithm("checkmate-aware"), Some(CheckmateAwareSearch))
-    assertEquals(BotRegistry.getAlgorithm("CHECKMATE-AWARE"), Some(CheckmateAwareSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("checkmate-aware"), Some(CheckmateAwareSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("CHECKMATE-AWARE"), Some(CheckmateAwareSearch))
 
-    assertEquals(BotRegistry.getAlgorithm("greedy"), Some(GreedySearch))
-    assertEquals(BotRegistry.getAlgorithm("GrEeDy"), Some(GreedySearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("greedy"), Some(GreedySearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("GrEeDy"), Some(GreedySearch))
 
-    assertEquals(BotRegistry.getAlgorithm("greedy-v2"), Some(GreedySearchV2))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("greedy-v2"), Some(GreedySearchV2))
 
-    assertEquals(BotRegistry.getAlgorithm("aggressive"), Some(AggressiveSearch))
-    assertEquals(BotRegistry.getAlgorithm("AGGRESSIVE"), Some(AggressiveSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("aggressive"), Some(AggressiveSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("AGGRESSIVE"), Some(AggressiveSearch))
 
-    assertEquals(BotRegistry.getAlgorithm("monte-carlo"), Some(MonteCarloSearch))
-    assertEquals(BotRegistry.getAlgorithm("MONTE-CARLO"), Some(MonteCarloSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("monte-carlo"), Some(MonteCarloSearch))
+    assertEquals(BotRegistry.builtIns.getAlgorithm("MONTE-CARLO"), Some(MonteCarloSearch))
 
-    assertEquals(BotRegistry.getAlgorithm("unknown"), None)
-    assertEquals(BotRegistry.getAlgorithm(null.asInstanceOf[String]), None) // scalafix:ok(DisableSyntax.null)
+    assertEquals(BotRegistry.builtIns.getAlgorithm("unknown"), None)
+    assertEquals(BotRegistry.builtIns.getAlgorithm(null.asInstanceOf[String]), None) // scalafix:ok(DisableSyntax.null)
   }
   test("defaultAlgorithm returns GreedySearch") {
     assertEquals(BotRegistry.defaultAlgorithm, GreedySearch)
+  }
+
+  test("registry updates keep metadata and algorithm together and do not affect earlier snapshots") {
+    val builtIns = BotRegistry.builtIns
+    val info     = BotInfo("GrEeDy", "Local Greedy", "#555", 4, true)
+    val updated  = builtIns.withCustomBot(info, RandomSearch)
+    val removed  = updated.withoutBot("GREEDY")
+
+    assertEquals(updated.getBot("greedy").map(_.info), Some(info))
+    assertEquals(updated.getAlgorithm("GREEDY"), Some(RandomSearch))
+    assertEquals(updated.availableBots.count(_.id.equalsIgnoreCase("greedy")), 1)
+    assertEquals(removed.getBot("greedy"), None)
+    assertEquals(builtIns.getAlgorithm("greedy"), Some(GreedySearch))
+    assertEquals(BotRegistry.getAlgorithm("greedy"), Some(GreedySearch))
   }
 
   test("Tactician registration preserves its explicit profile and can be removed") {

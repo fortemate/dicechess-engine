@@ -51,8 +51,8 @@ object OnnxTimedArenaRunner:
         timePolicyOpt("bot-time-policy", "ONNX bot"),
         timePolicyOpt("baseline-time-policy", "baseline")
       ).mapN { (modelPath, featureSet, baseline, games, candidateLimit, presets, seed, botPolicy, baselinePolicy) =>
-        val baselineInfo = BotRegistry.availableBots
-          .find(_.id.equalsIgnoreCase(baseline))
+        val baselineBot = BotRegistry.builtIns
+          .getBot(baseline)
           .getOrElse(sys.error(s"Baseline bot with ID '$baseline' not found in BotRegistry!"))
 
         val botId = "onnx-timed"
@@ -63,18 +63,19 @@ object OnnxTimedArenaRunner:
         val sink: dicechess.engine.search.RootSearchStats => Unit =
           s => statsWriter.foreach(w => w.println(s"$currentPreset\t$s"))
         try
-          val bot = OnnxArenaBot.register(
+          val bot = OnnxArenaBot.build(
             id = botId,
             model = OnnxArenaBot.ModelSpec(modelPath, featureSet),
             // This runner is the 2-ply counterpart of OnnxExpectimaxArenaRunner by definition; one ply is offered by
             // OnnxModelDuelRunner, where the choice is part of the question being asked (#610).
             searchKind = SearchKind.Expectimax,
             config = ExpectimaxConfig(candidateLimit),
-            difficulty = baselineInfo.difficulty,
+            difficulty = baselineBot.info.difficulty,
             description = s"clock-aware timed arena over $modelPath",
             options = OnnxSearchOptions(statsSink = sink)
           )
-          Using.resource(bot) { _ =>
+          Using.resource(bot) { onnx =>
+            val registry = onnx.addTo(BotRegistry.builtIns)
             println(
               s"Timed arena: $modelPath (features=$featureSet, K=$candidateLimit) vs $baseline, controls=$presets, seed=$seed"
             )
@@ -91,7 +92,8 @@ object OnnxTimedArenaRunner:
                     seed = seed,
                     botTimeManager = TimeManager(botPolicy),
                     baselineTimeManager = TimeManager(baselinePolicy)
-                  )
+                  ),
+                  registry
                 )
               }
             BotMatchRunner.printTimedSummary(botId, baseline, results)

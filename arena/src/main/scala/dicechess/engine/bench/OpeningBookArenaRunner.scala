@@ -26,10 +26,10 @@ object OpeningBookArenaRunner:
       import ArenaOptions.*
       (baseBotOpt("aggressive"), bookOpt("opening_book.tsv"), gamesOpt(50), seedOpt()).mapN {
         (baseBotId, bookPath, games, seed) =>
-          val baseInfo = BotRegistry.availableBots
-            .find(_.id.equalsIgnoreCase(baseBotId))
+          val base = BotRegistry.builtIns
+            .getBot(baseBotId)
             .getOrElse(sys.error(s"Unknown base bot '$baseBotId'"))
-          val baseAlgorithm = BotRegistry.getAlgorithm(baseBotId).get
+          val baseInfo = base.info
 
           val tsv =
             val source = Source.fromFile(bookPath)
@@ -39,8 +39,8 @@ object OpeningBookArenaRunner:
             .parse(tsv)
             .fold(error => sys.error(s"Failed to parse opening book '$bookPath': ${error.getMessage}"), identity)
 
-          val bookId = s"${baseInfo.id}-book"
-          BotRegistry.registerCustomBot(
+          val bookId   = s"${baseInfo.id}-book"
+          val registry = BotRegistry.builtIns.withCustomBot(
             BotInfo(
               id = bookId,
               name = s"${baseInfo.name} + Book",
@@ -48,11 +48,18 @@ object OpeningBookArenaRunner:
               difficulty = baseInfo.difficulty,
               isExperimental = true
             ),
-            OpeningBookBot.decorate(baseAlgorithm, book)
+            OpeningBookBot.decorate(base.algorithm, book)
           )
 
           println(s"Loaded ${book.size} opening-book entries from $bookPath")
-          BotMatchRunner.runArena(baseBotId, Some(bookId), games, BotMatchRunner.StartFen, seed = seed, jsonPath = None)
+          BotMatchRunner.runArena(
+            baseBotId,
+            Some(bookId),
+            games,
+            BotMatchRunner.StartFen,
+            seed = seed,
+            registry = registry
+          )
       }
     }
     ArenaOptions.runCommand(command, args)

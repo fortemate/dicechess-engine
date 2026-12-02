@@ -46,7 +46,8 @@ object BotMatchRunner:
       gamesPerColor: Int,
       startFen: String,
       seed: Long = 42L,
-      jsonPath: Option[String] = None
+      jsonPath: Option[String] = None,
+      registry: BotRegistry = BotRegistry.legacySnapshot
   ): Unit =
     if gamesPerColor <= 0 then sys.error(s"Invalid gamesPerColor '$gamesPerColor'. Must be greater than 0.")
     if WebhookBot.isWebhookId(baseBotId) || opponentBotId.exists(WebhookBot.isWebhookId) then
@@ -55,18 +56,10 @@ object BotMatchRunner:
     val parsedFen =
       FenParser.parse(startFen).getOrElse(sys.error(s"Invalid start FEN: $startFen"))
 
-    val baseAlgorithmOpt = BotRegistry.getAlgorithm(baseBotId)
-    if baseAlgorithmOpt.isEmpty then sys.error(s"Baseline bot with ID '$baseBotId' not found in BotRegistry!")
-
-    val baseAlgorithm = baseAlgorithmOpt.get
-    val baseBotIdNorm = baseBotId.toLowerCase
-    val baseBotInfo   = BotRegistry.availableBots
-      .find(_.id.toLowerCase == baseBotIdNorm)
-      .getOrElse {
-        sys.error(
-          s"Baseline bot details with ID '$baseBotId' not found in BotRegistry!"
-        )
-      }
+    val base = registry
+      .getBot(baseBotId)
+      .getOrElse(sys.error(s"Baseline bot with ID '$baseBotId' not found in BotRegistry!"))
+    val baseBotInfo = base.info
 
     println(SectionSeparator)
     println(s"🎲♟️  Dice Chess Bot Arena - JVM Match Runner")
@@ -77,15 +70,15 @@ object BotMatchRunner:
 
     val opponents = opponentBotId match
       case Some(id) =>
-        BotRegistry.availableBots
-          .find(_.id.toLowerCase == id.toLowerCase)
-          .map(List(_))
+        registry
+          .getBot(id)
+          .map(entry => List(entry.info))
           .getOrElse(sys.error(s"Opponent bot with ID '$id' not found!"))
-      case None => BotRegistry.availableBots
+      case None => registry.availableBots
 
     val results = for opponentInfo <- opponents yield
-      val opponentAlgo = BotRegistry.getAlgorithm(opponentInfo.id).get
-      val matchResult  = runMatch(opponentAlgo, baseAlgorithm, gamesPerColor, parsedFen, seed)
+      val opponentAlgo = registry.getAlgorithm(opponentInfo.id).get
+      val matchResult  = runMatch(opponentAlgo, base.algorithm, gamesPerColor, parsedFen, seed)
       (opponentInfo, matchResult)
 
     printSummaryTable(results)
@@ -406,11 +399,11 @@ object BotMatchRunner:
     * ownership handshake run immediately so a dead or misconfigured endpoint aborts the run before any game is played);
     * anything else is a [[BotRegistry]] lookup.
     */
-  private def resolveOpponent(id: String): SearchAlgorithm =
+  private def resolveOpponent(id: String, registry: BotRegistry): SearchAlgorithm =
     if WebhookBot.isWebhookId(id) then
       val bot = WebhookBot.fromEnv(id)
       bot.handshake().fold(reason => sys.error(s"webhook handshake with $id failed: $reason"), _ => bot)
-    else BotRegistry.getAlgorithm(id).getOrElse(sys.error(s"Bot '$id' not found"))
+    else registry.getAlgorithm(id).getOrElse(sys.error(s"Bot '$id' not found"))
 
   /** Runs a time-controlled match: `botUnderTestId` vs `baselineId`, `gamesPerColor` games on each side, under `tc`.
     *
@@ -436,9 +429,10 @@ object BotMatchRunner:
   private[bench] def runTimedMatch(
       botUnderTestId: String,
       baselineId: String,
-      setup: TimedMatchSetup
+      setup: TimedMatchSetup,
+      registry: BotRegistry = BotRegistry.legacySnapshot
   ): TimedMatchResult =
-    runTimedMatch(resolveOpponent(botUnderTestId), resolveOpponent(baselineId), setup)
+    runTimedMatch(resolveOpponent(botUnderTestId, registry), resolveOpponent(baselineId, registry), setup)
 
   private def validateTimedMatchResume(resume: TimedMatchResume, gamesPerColor: Int): Unit =
     val invalidResumeIndex = resume.observations.zipWithIndex.collectFirst {
@@ -472,11 +466,7 @@ object BotMatchRunner:
       case 4     => pentanomial.copy(n4 = pentanomial.n4 + 1)
       case other => sys.error(s"Resume observation ${observation.index} has invalid pair bin $other")
 
-  /** Algorithm-level overload of [[runTimedMatch]] — lets a test field an opponent (e.g. a [[WebhookBot]] pointed at a
-    * mock endpoint) without registering it in the process-wide [[BotRegistry]] singleton, whose contents other suites
-    * assert exactly. Both overloads take the same [[TimedMatchSetup]], so neither carries defaults of its own — which
-    * is what removes the asymmetry that previously made adding a parameter change which alternative a call resolved to.
-    */
+  /** Runs a timed match with algorithms supplied directly, including webhook bots with a test endpoint. */
   private[bench] def runTimedMatch(
       botAlgo: SearchAlgorithm,
       baseAlgo: SearchAlgorithm,

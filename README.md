@@ -144,24 +144,27 @@ faces on each player's first turn. Fortemate Choice offers two ordered pairs, an
 commits one whole pair before play.
 [Rules configuration and roll preparation](https://fortemate.github.io/dicechess-engine/architecture/javascript-api/#rules-configuration)
 
-An application can register the experimental Tactician search with an explicit,
-externally supplied profile before selecting it by id:
+The full engine supports independent bot registries. A worker can derive one with
+an opening book or a host-configured Tactician, then pass the same registry to
+listing, search, and doubling or draw decisions.
 
 ```typescript
-import type { TacticianConfig } from '@fortemate/dicechess-engine';
+import { DiceChess, type TacticianConfig } from '@fortemate/dicechess-engine';
 
-function installTactician(profile: TacticianConfig): void {
-  if (!DiceChess.registerTacticianBot(profile, 'tactician', 'Tactician')) {
-    throw new Error('Invalid profile or bot id already registered');
-  }
+function playTactician(dfen: string, profile: TacticianConfig) {
+  const registry = DiceChess.withTacticianBot(profile, 'tactician', 'Tactician');
+  if (!registry) throw new Error('Invalid profile or occupied bot id');
+
+  const bots = DiceChess.getAvailableBots(registry);
+  const turn = DiceChess.getBestMove(dfen, { algorithm: 'tactician' }, registry);
+  return { bots, turn };
 }
 ```
 
 The profile contains `candidateLimit`, `kingThreatCp`, `kingDangerCp` and
-`hangingWeight`; there is no default profile. Existing bot ids cannot be replaced.
-Registration adds the bot to `getAvailableBots()`, and `getBestMove` accepts its id
-as `algorithm`. The search is synchronous; the candidate limit bounds tactical
-rescoring, not legal-turn generation or total elapsed time.
+`hangingWeight`. The candidate limit bounds tactical rescoring, and the search
+runs synchronously. Calls that omit a registry still see bots installed through
+the deprecated `registerOpeningBookBot` and `registerTacticianBot` methods.
 
 ### Java / Kotlin (JVM Facade)
 
@@ -192,9 +195,11 @@ public class BotExample {
 }
 ```
 
-Java and Kotlin hosts can register Tactician through
-`JvmApi.registerTacticianBot(candidateLimit, kingThreatCp, kingDangerCp, hangingWeight, id, name)`
-with their own explicit profile, then pass the registered id to `bestTurn`.
+Java and Kotlin hosts can derive a registry with
+`JvmApi.withTacticianBot(candidateLimit, kingThreatCp, kingDangerCp, hangingWeight, id, name)`
+and pass the resulting registry to `JvmApi.algorithms(registry)` and
+`JvmApi.bestTurn(rolled, id, registry)`. Calls without a registry still see bots
+installed through the deprecated `registerTacticianBot` method.
 
 The facade's contract — `legalTurns`, `evaluate`, thinking-time budgets, game-over queries — is documented in the [JVM API Reference](https://fortemate.github.io/dicechess-engine/architecture/jvm-api/).
 

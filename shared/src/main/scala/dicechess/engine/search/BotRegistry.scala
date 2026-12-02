@@ -22,135 +22,133 @@ case class BotInfo(
     isExperimental: Boolean
 )
 
-/** Central registry for all available search algorithms in the engine.
-  */
+/** An immutable catalog of bots. The caller owns the lifetime of any algorithm it adds. */
+final case class BotRegistry private (private val entries: Map[String, BotRegistry.Entry]):
+  import BotRegistry.*
+
+  /** Adds or replaces a bot by its case-insensitive id. */
+  def withCustomBot(info: BotInfo, algorithm: SearchAlgorithm): BotRegistry =
+    copy(entries = entries.updated(normalizeBotId(info.id), Entry(info, algorithm)))
+
+  /** Returns a registry without the given bot. The algorithm is left open for other snapshots that may use it. */
+  def withoutBot(id: String): BotRegistry =
+    Option(id).fold(this)(value => copy(entries = entries.removed(normalizeBotId(value))))
+
+  def getBot(id: String): Option[Entry] =
+    Option(id).flatMap(value => entries.get(normalizeBotId(value)))
+
+  def getAlgorithm(id: String): Option[SearchAlgorithm] = getBot(id).map(_.algorithm)
+
+  def availableBots: List[BotInfo] = entries.valuesIterator.map(_.info).toList.sortBy(_.difficulty)
+
+  /** Adds a host-configured Tactician under an unused id. The host supplies its work limit and evaluation weights. */
+  def withTacticianBot(config: TacticianConfig, newBotId: String, newBotName: String): Option[BotRegistry] =
+    tacticianEntry(this, config, newBotId, newBotName).map(entry => withCustomBot(entry.info, entry.algorithm))
+
 object BotRegistry:
+  final case class Entry(info: BotInfo, algorithm: SearchAlgorithm)
 
-  /** A registered entry. `token` identifies *this particular registration* (a fresh object per [[registerCustomBot]]
-    * call) — distinct from `algorithm` identity, since the same algorithm instance can be registered more than once
-    * (e.g. under different ids, or re-registered under the same one).
-    */
-  final private case class Entry(info: BotInfo, algorithm: SearchAlgorithm, token: AnyRef)
-
-  private val InitialBots: Map[String, Entry] = Map(
-    "random" -> Entry(
-      BotInfo(
-        id = "random",
-        name = "Random",
-        description = "Makes a random valid move.",
-        difficulty = 1,
-        isExperimental = false
+  val builtIns: BotRegistry = BotRegistry(
+    Map(
+      "random" -> Entry(
+        BotInfo(
+          id = "random",
+          name = "Random",
+          description = "Makes a random valid move.",
+          difficulty = 1,
+          isExperimental = false
+        ),
+        RandomSearch
       ),
-      RandomSearch,
-      new Object
-    ),
-    "random-king-capture" -> Entry(
-      BotInfo(
-        id = "random-king-capture",
-        name = "Random King Capture",
-        description = "Makes a random valid move, but captures the King whenever its first micro-move can.",
-        difficulty = 2,
-        isExperimental = false
+      "random-king-capture" -> Entry(
+        BotInfo(
+          id = "random-king-capture",
+          name = "Random King Capture",
+          description = "Makes a random valid move, but captures the King whenever its first micro-move can.",
+          difficulty = 2,
+          isExperimental = false
+        ),
+        RandomKingCaptureSearch
       ),
-      RandomKingCaptureSearch,
-      new Object
-    ),
-    "checkmate-aware" -> Entry(
-      BotInfo(
-        id = "checkmate-aware",
-        name = "Checkmate Aware",
-        description = "Prioritizes immediate checkmate and king safety, but remains material-blind.",
-        difficulty = 3,
-        isExperimental = false
+      "checkmate-aware" -> Entry(
+        BotInfo(
+          id = "checkmate-aware",
+          name = "Checkmate Aware",
+          description = "Prioritizes immediate checkmate and king safety, but remains material-blind.",
+          difficulty = 3,
+          isExperimental = false
+        ),
+        CheckmateAwareSearch
       ),
-      CheckmateAwareSearch,
-      new Object
-    ),
-    "greedy" -> Entry(
-      BotInfo(
-        id = "greedy",
-        name = "Greedy",
-        description = "Always tries to capture the highest value piece without considering consequences.",
-        difficulty = 4,
-        isExperimental = false
+      "greedy" -> Entry(
+        BotInfo(
+          id = "greedy",
+          name = "Greedy",
+          description = "Always tries to capture the highest value piece without considering consequences.",
+          difficulty = 4,
+          isExperimental = false
+        ),
+        GreedySearch
       ),
-      GreedySearch,
-      new Object
-    ),
-    "greedy-v2" -> Entry(
-      BotInfo(
-        id = "greedy-v2",
-        name = "Cautious Greedy",
-        description =
-          "Tries to capture the highest value piece, but avoids leaving the King exposed to immediate capture.",
-        difficulty = 5,
-        isExperimental = false
+      "greedy-v2" -> Entry(
+        BotInfo(
+          id = "greedy-v2",
+          name = "Cautious Greedy",
+          description =
+            "Tries to capture the highest value piece, but avoids leaving the King exposed to immediate capture.",
+          difficulty = 5,
+          isExperimental = false
+        ),
+        GreedySearchV2
       ),
-      GreedySearchV2,
-      new Object
-    ),
-    "aggressive" -> Entry(
-      BotInfo(
-        id = "aggressive",
-        name = "Aggressive",
-        description = "Actively hunts your pieces and targets your king, pushing pawns forward aggressively.",
-        difficulty = 6,
-        isExperimental = false
+      "aggressive" -> Entry(
+        BotInfo(
+          id = "aggressive",
+          name = "Aggressive",
+          description = "Actively hunts your pieces and targets your king, pushing pawns forward aggressively.",
+          difficulty = 6,
+          isExperimental = false
+        ),
+        AggressiveSearch
       ),
-      AggressiveSearch,
-      new Object
-    ),
-    "monte-carlo" -> Entry(
-      BotInfo(
-        id = "monte-carlo",
-        name = "Monte-Carlo",
-        description =
-          "Estimates the full-game win probability of each candidate turn with Rao-Blackwellized Monte-Carlo rollouts and plays the highest.",
-        difficulty = 7,
-        isExperimental = true
-      ),
-      MonteCarloSearch,
-      new Object
+      "monte-carlo" -> Entry(
+        BotInfo(
+          id = "monte-carlo",
+          name = "Monte-Carlo",
+          description =
+            "Estimates the full-game win probability of each candidate turn with Rao-Blackwellized Monte-Carlo rollouts and plays the highest.",
+          difficulty = 7,
+          isExperimental = true
+        ),
+        MonteCarloSearch
+      )
     )
   )
 
-  @volatile private var bots: Map[String, Entry] = InitialBots
+  /** The historical fallback for the JavaScript facade. */
+  def defaultAlgorithm: SearchAlgorithm = GreedySearch
 
-  /** Resets the registry to its initial built-in bot state. Intended for test isolation across suites sharing the
-    * process-wide singleton.
-    */
+  // Keep the compatibility snapshot independent from builtIns and from all explicitly supplied registries.
+  @volatile private var legacyRegistry: BotRegistry = builtIns
+  private var registrationTokens                    = Map.empty[String, AnyRef]
+
+  private[engine] def legacySnapshot: BotRegistry = legacyRegistry
+
   private[engine] def reset(): Unit = synchronized {
-    bots = InitialBots
+    legacyRegistry = builtIns
+    registrationTokens = Map.empty
   }
 
-  /** Returns all available bots sorted by difficulty, including any registered via [[registerCustomBot]]. */
-  def availableBots: List[BotInfo] = bots.values.map(_.info).toList.sortBy(_.difficulty)
+  @deprecated("Use a BotRegistry instance's availableBots instead.", "0.19.1")
+  def availableBots: List[BotInfo] = legacySnapshot.availableBots
 
-  /** Looks up a search algorithm by its bot ID.
-    *
-    * @param id
-    *   The bot ID to lookup (case-insensitive)
-    * @return
-    *   The algorithm if found, or None.
-    */
-  def getAlgorithm(id: String): Option[SearchAlgorithm] =
-    Option(id).flatMap(i => bots.get(i.toLowerCase)).map(_.algorithm)
+  @deprecated("Use a BotRegistry instance's getAlgorithm instead.", "0.19.1")
+  def getAlgorithm(id: String): Option[SearchAlgorithm] = legacySnapshot.getAlgorithm(id)
 
-  /** A live registration created by [[registerCustomBot]]. Closing it removes the entry from the registry and, if the
-    * registered algorithm is itself [[java.lang.AutoCloseable]] (e.g. an ONNX bot holding a native onnxruntime
-    * session), closes the algorithm too — pairing the two by construction instead of leaving the caller to remember
-    * both halves (#589).
-    *
-    * Closing is a no-op on the registry side if `id` has since been replaced by another registration: a stale handle
-    * carries its own registration token and can only remove the exact entry it created, never a newer one — even one
-    * that happens to share both the id and the algorithm instance (e.g. the same singleton bot registered twice).
-    * Removal is guarded by the same lock [[registerCustomBot]] writes under, so a concurrent registration and close
-    * cannot race on `bots`. Closing more than once is safe: only the first call removes the entry or closes
-    * `algorithm`.
-    */
+  /** Closing removes only this registration and closes its algorithm if it owns a closeable resource. */
   final class Registration private[BotRegistry] (id: String, token: AnyRef, algorithm: SearchAlgorithm)
       extends AutoCloseable:
-    @volatile private var closed = false
+    private var closed = false
 
     def close(): Unit =
       val firstClose = synchronized {
@@ -161,50 +159,41 @@ object BotRegistry:
       }
       if firstClose then
         BotRegistry.synchronized {
-          bots.get(id).foreach(entry => if entry.token eq token then bots = bots - id)
+          if registrationTokens.get(id).exists(_ eq token) then
+            legacyRegistry = legacyRegistry.withoutBot(id)
+            registrationTokens = registrationTokens.removed(id)
         }
         algorithm match
           case closeable: AutoCloseable => closeable.close()
           case _                        => ()
 
-  /** Registers (or replaces) a bot at runtime under `info.id`, used to add decorator bots such as an [[OpeningBookBot]]
-    * supplied by a host application (the JS API's `registerOpeningBookBot`).
-    *
-    * The registry is a process-wide singleton. Writes are `synchronized` and `bots` is `@volatile`, so a registration
-    * is published safely to concurrent readers (`availableBots` / `getAlgorithm`) on the JVM; it is still intended for
-    * host setup (e.g. a JS worker boot) rather than a high-churn write path.
-    *
-    * @param info
-    *   metadata for the bot; `info.id` is the lookup key (lower-cased)
-    * @param algorithm
-    *   the search algorithm to register
-    * @return
-    *   a [[Registration]] handle; close it (e.g. via [[scala.util.Using]]) to remove the entry and close `algorithm` if
-    *   it owns a closeable resource. Discarding the handle is equivalent to the old permanent-registration behavior.
+  /** Installs a bot in the process-wide compatibility registry. Closing its handle removes this registration and closes
+    * the algorithm. Dropping the handle leaves it registered for the process lifetime.
     */
-  def registerCustomBot(info: BotInfo, algorithm: SearchAlgorithm): Registration =
-    val id    = info.id.toLowerCase
+  @deprecated("Use a BotRegistry instance's withCustomBot instead.", "0.19.1")
+  def registerCustomBot(info: BotInfo, algorithm: SearchAlgorithm): Registration = synchronized {
+    val id    = normalizeBotId(info.id)
     val token = new Object
-    synchronized {
-      bots = bots + (id -> Entry(info, algorithm, token))
-    }
+    legacyRegistry = legacyRegistry.withCustomBot(info, algorithm)
+    registrationTokens = registrationTokens.updated(id, token)
     Registration(id, token, algorithm)
+  }
 
-  /** Registers a host-configured [[TacticianSearch]] under an unused, case-insensitive id. Returns a removable
-    * registration on success, or `None` for a missing profile, blank identity or occupied id. Checking and installing
-    * the id happen under the same lock, so concurrent setup cannot replace an existing opponent.
-    *
-    * There is no built-in profile: hosts supply the work limit and evaluation weights explicitly.
-    */
+  /** Validates and installs a configured Tactician atomically for callers using the compatibility registry. */
+  @deprecated("Use a BotRegistry instance's withTacticianBot instead.", "0.19.1")
   def registerTacticianBot(config: TacticianConfig, newBotId: String, newBotName: String): Option[Registration] =
     synchronized {
-      val valid = Option(config).isDefined && Option(newBotId).exists(_.trim.nonEmpty) &&
-        Option(newBotName).exists(_.trim.nonEmpty)
-      if !valid || getAlgorithm(newBotId).isDefined then None
-      else
-        val info = BotInfo(newBotId, newBotName, "Experimental roll-aware tactical search.", 7, true)
-        Some(registerCustomBot(info, new TacticianSearch(config)))
+      tacticianEntry(legacyRegistry, config, newBotId, newBotName)
+        .map(entry => registerCustomBot(entry.info, entry.algorithm))
     }
 
-  /** Returns the default algorithm (Greedy). */
-  def defaultAlgorithm: SearchAlgorithm = GreedySearch
+  private def tacticianEntry(
+      registry: BotRegistry,
+      config: TacticianConfig,
+      id: String,
+      name: String
+  ): Option[Entry] =
+    val valid = Option(config).isDefined && Option(id).exists(_.trim.nonEmpty) && Option(name).exists(_.trim.nonEmpty)
+    Option.when(valid && registry.getBot(id).isEmpty) {
+      Entry(BotInfo(id, name, "Experimental roll-aware tactical search.", 7, true), new TacticianSearch(config))
+    }

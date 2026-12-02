@@ -77,13 +77,13 @@ class OnnxDepthScenarioRunnerSpec extends FunSuite:
 
       val first = evaluate()
       assert(first.isRight, first)
-      assertEquals(BotRegistry.getAlgorithm(OnnxDepthScenarioRunner.CandidateId), None)
-      assertEquals(BotRegistry.getAlgorithm(OnnxDepthScenarioRunner.BaselineId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxDepthScenarioRunner.CandidateId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxDepthScenarioRunner.BaselineId), None)
 
       val second = evaluate()
       assert(second.isRight, second)
-      assertEquals(BotRegistry.getAlgorithm(OnnxDepthScenarioRunner.CandidateId), None)
-      assertEquals(BotRegistry.getAlgorithm(OnnxDepthScenarioRunner.BaselineId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxDepthScenarioRunner.CandidateId), None)
+      assertEquals(BotRegistry.legacySnapshot.getAlgorithm(OnnxDepthScenarioRunner.BaselineId), None)
 
       val stdout = output.toString
       assert(stdout.contains("Depth scenario evaluation:"), stdout)

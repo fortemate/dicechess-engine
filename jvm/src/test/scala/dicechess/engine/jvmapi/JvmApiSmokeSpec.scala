@@ -21,3 +21,7 @@ class JvmApiSmokeSpec extends FunSuite:
     try JvmApiTacticianCheck.run()
     finally dicechess.engine.search.BotRegistry.reset()
   }
+
+  test("a Java consumer can play a configured Tactician in its own registry") {
+    JvmApiTacticianCheck.runScoped()
+  }

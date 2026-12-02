@@ -7,7 +7,7 @@ import cats.implicits.*
 import com.monovore.decline.*
 
 import dicechess.engine.json.Json
-import dicechess.engine.search.{ExpectimaxConfig, OnnxSearchOptions, RootRescoreModel, TranspositionTable}
+import dicechess.engine.search.{BotRegistry, ExpectimaxConfig, OnnxSearchOptions, RootRescoreModel, TranspositionTable}
 
 /** Deterministic scenario-suite evaluator comparing two ONNX leaf models under identical expectimax search.
   *
@@ -22,7 +22,7 @@ import dicechess.engine.search.{ExpectimaxConfig, OnnxSearchOptions, RootRescore
   */
 object OnnxModelScenarioRunner:
 
-  /** Stable, distinct registry IDs make repeated in-process runs replace registrations instead of leaking bots. */
+  /** Stable registry IDs for the two sides in scenario reports. */
   private[bench] val ChallengerId = "onnx-scenario-challenger"
   private[bench] val DefenderId   = "onnx-scenario-defender"
 
@@ -81,8 +81,8 @@ object OnnxModelScenarioRunner:
 
     def table: Option[TranspositionTable] = ttCapacity.map(new TranspositionTable(_))
 
-    def registerSide(id: String, modelPath: String, featureSet: String, role: String) =
-      OnnxArenaBot.register(
+    def buildSide(id: String, modelPath: String, featureSet: String, role: String) =
+      OnnxArenaBot.build(
         id = id,
         model = OnnxArenaBot.ModelSpec(modelPath, featureSet),
         searchKind = SearchKind.Expectimax,
@@ -97,23 +97,24 @@ object OnnxModelScenarioRunner:
       )
 
     Using.resource(
-      registerSide(
+      buildSide(
         ChallengerId,
         challengerModel,
         challengerFeatures,
         "challenger"
       )
-    ) { _ =>
+    ) { challenger =>
       Using.resource(
-        registerSide(
+        buildSide(
           DefenderId,
           defenderModel,
           defenderFeatures,
           "defender"
         )
-      ) { _ =>
-        val report = SearchEvaluation
-          .run(fixtures, DefenderId, ChallengerId)
+      ) { defender =>
+        val registry = challenger.addTo(defender.addTo(BotRegistry.builtIns))
+        val report   = SearchEvaluation
+          .run(fixtures, DefenderId, ChallengerId, registry)
           .fold(error => sys.error(error), identity)
 
         SearchEvaluation.printHuman(report)

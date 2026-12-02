@@ -3,14 +3,13 @@ package dicechess.engine.bench
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
-import java.util.Locale
 import scala.util.{Random, Try, Using}
 
 import cats.syntax.all.*
 import dicechess.engine.domain.{FenParser, GameState, Move}
 import dicechess.engine.json.Json
 import dicechess.engine.json.Json.JStr
-import dicechess.engine.search.{BotInfo, BotRegistry, ScoredSequence, SearchAlgorithm, TurnGenerator}
+import dicechess.engine.search.{BotRegistry, ScoredSequence, SearchAlgorithm, TurnGenerator}
 
 private[bench] enum SearchScenarioCategory(val id: String) derives CanEqual:
   case Tactical   extends SearchScenarioCategory("tactical")
@@ -332,17 +331,18 @@ private[bench] object SearchEvaluation:
   def run(
       fixtures: SearchFixtureSet,
       baselineId: String,
-      candidateId: String
+      candidateId: String,
+      registry: BotRegistry = BotRegistry.legacySnapshot
   ): Either[String, SearchEvaluationReport] =
     for
-      baseline  <- resolveBot(baselineId, "baseline")
-      candidate <- resolveBot(candidateId, "candidate")
+      baseline  <- registry.getBot(baselineId).toRight(s"Unknown baseline bot '$baselineId'")
+      candidate <- registry.getBot(candidateId).toRight(s"Unknown candidate bot '$candidateId'")
     yield evaluate(
       fixtures,
-      SearchBotIdentity(baseline._1.id, baseline._1.name),
-      baseline._2,
-      SearchBotIdentity(candidate._1.id, candidate._1.name),
-      candidate._2
+      SearchBotIdentity(baseline.info.id, baseline.info.name),
+      baseline.algorithm,
+      SearchBotIdentity(candidate.info.id, candidate.info.name),
+      candidate.algorithm
     )
 
   private[bench] def evaluate(
@@ -465,15 +465,6 @@ private[bench] object SearchEvaluation:
       "candidateImprovements"    -> Json.int(summary.candidateImprovements),
       "candidateRegressions"     -> Json.int(summary.candidateRegressions)
     )
-
-  private def resolveBot(id: String, role: String): Either[String, (BotInfo, SearchAlgorithm)] =
-    val normalized = id.toLowerCase(Locale.ROOT)
-    for
-      algorithm <- BotRegistry.getAlgorithm(normalized).toRight(s"Unknown $role bot '$id'")
-      info      <- BotRegistry.availableBots
-        .find(_.id.toLowerCase(Locale.ROOT) == normalized)
-        .toRight(s"Metadata for $role bot '$id' was not found")
-    yield (info, algorithm)
 
   private def decide(
       algorithm: SearchAlgorithm,

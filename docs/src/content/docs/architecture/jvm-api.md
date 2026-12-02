@@ -333,22 +333,23 @@ if (threat >= 22) {
 
 ---
 
-### `registerTacticianBot`
+### `withTacticianBot`
 
-Registers a host-configured [Tactician search](/dicechess-engine/architecture/search/11-tactician/)
-using ordinary Java primitives and strings:
+Adds a host-configured [Tactician search](/dicechess-engine/architecture/search/11-tactician/)
+to an independent bot registry.
 
 ```java
-static boolean registerTacticianBot(
+static BotRegistry builtInBotRegistry()
+static java.util.Optional<BotRegistry> withTacticianBot(
     int candidateLimit, int kingThreatCp, int kingDangerCp, double hangingWeight,
-    String newBotId, String newBotName)
+    String newBotId, String newBotName, BotRegistry registry)
 ```
 
 Every profile field is explicit. `candidateLimit` must be positive, the centipawn
 weights nonnegative, and `hangingWeight` finite and nonnegative. The id and name
-must be nonblank. Invalid arguments or an occupied case-insensitive id return
-`false` without replacing an existing bot. Success returns `true`, adds the id
-to `algorithms()` and lets `bestTurn` select it for the process lifetime.
+must be nonblank. Invalid arguments or an occupied case-insensitive id return an empty
+`Optional`. The overload without a registry starts from the built-ins. Pass the
+resulting registry to `algorithms` and `bestTurn` to list and select the new bot.
 
 The search is synchronous. Its candidate limit bounds tactical rescoring, while
 legal-turn generation still visits all paths; `bestTurn`'s `timeBudgetMs` does
@@ -359,18 +360,19 @@ not impose a deadline on Tactician.
 ### `bestTurn` and `algorithms`
 
 ```java
-static java.util.List<String> algorithms()
-static java.util.Optional<JvmApi.ScoredTurn> bestTurn(GameState state, String algorithmId)
-static java.util.Optional<JvmApi.ScoredTurn> bestTurn(GameState state, String algorithmId, long timeBudgetMs)
+static java.util.List<String> algorithms(BotRegistry registry)
+static java.util.Optional<JvmApi.ScoredTurn> bestTurn(GameState state, String algorithmId, BotRegistry registry)
+static java.util.Optional<JvmApi.ScoredTurn> bestTurn(
+    GameState state, String algorithmId, long timeBudgetMs, BotRegistry registry)
 ```
 
 `bestTurn` is the JVM counterpart of the JS `getBestMove`: it asks a registered bot for its choice, so a
-Java consumer can pit its own bot against the engine's without importing anything from
-`dicechess.engine.search`. The dice pool of `state` is the roll the bot plays — set it with `withDice`
+Java consumer can play against available engine bots from its registry. The dice pool of `state` is the roll the bot plays — set it with `withDice`
 first.
 
 ```java
-Optional<JvmApi.ScoredTurn> chosen = JvmApi.bestTurn(rolled, "greedy");
+var registry = JvmApi.builtInBotRegistry();
+Optional<JvmApi.ScoredTurn> chosen = JvmApi.bestTurn(rolled, "greedy", registry);
 if (chosen.isPresent()) {
     JvmApi.ScoredTurn turn = chosen.get();
     List<String> uci = turn.uci();
@@ -381,8 +383,9 @@ if (chosen.isPresent()) {
 
 An empty `Optional` means the roll leaves no legal turn: a forced pass, answered with `endTurn`. The id
 is case-insensitive and **throws** `IllegalArgumentException` when no bot is registered under it — use
-`algorithms()` for the valid ones, ordered weakest to strongest. That list is a snapshot: the registry is
-a process-wide singleton a host can add to at runtime.
+`algorithms(registry)` for valid ids in the supplied registry, ordered by difficulty.
+The overloads without a registry still see bots installed through the deprecated
+`registerTacticianBot` method.
 
 ### Thinking time
 

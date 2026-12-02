@@ -4,6 +4,7 @@ package dicechess.engine.jvmapi
 import munit.FunSuite
 
 import java.util as ju
+import scala.annotation.nowarn
 import scala.jdk.CollectionConverters.*
 
 /** Semantics of the facade's autonomous-loop surface (#616), on the positions a self-play game does not reliably reach:
@@ -13,6 +14,7 @@ import scala.jdk.CollectionConverters.*
   * reachable from Java, and a Java suite is a clumsy place to pin edge-case semantics. The two are complementary, not
   * duplicates.
   */
+@nowarn("cat=deprecation") // The concurrent registration test covers the legacy facade.
 class JvmApiSpec extends FunSuite:
 
   private val StartDfen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 -"
@@ -101,6 +103,20 @@ class JvmApiSpec extends FunSuite:
     )
 
     intercept[IllegalArgumentException](JvmApi.bestTurn(state, "no-such-bot"))
+  }
+
+  test("bot ids remain case-insensitive under the Turkish default locale") {
+    val originalLocale = ju.Locale.getDefault
+    try
+      ju.Locale.setDefault(ju.Locale.forLanguageTag("tr-TR"))
+      val registry = JvmApi.withTacticianBot(2, 3, 7, 0.0, "MIXED", "Tactician").get
+      val state    = JvmApi.withDice(JvmApi.parseDfen(StartDfen), dice(1))
+
+      assert(JvmApi.bestTurn(state, "mixed", registry).isPresent)
+      assert(JvmApi.withTacticianBot(2, 3, 7, 0.0, "mixed", "Duplicate", registry).isEmpty)
+      assert(registry.withoutBot("mixed").getBot("MIXED").isEmpty)
+      assert(registry.getBot("mixed").isDefined)
+    finally ju.Locale.setDefault(originalLocale)
   }
 
   test("the seeded self-play game is reproducible") {

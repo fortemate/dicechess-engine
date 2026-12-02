@@ -7,7 +7,7 @@ import cats.implicits.*
 import com.monovore.decline.*
 
 import dicechess.engine.json.Json
-import dicechess.engine.search.ExpectimaxConfig
+import dicechess.engine.search.{BotRegistry, ExpectimaxConfig}
 
 /** Deterministic scenario-suite evaluator comparing an ONNX model at expectimax **depth 3 vs depth 2**.
   *
@@ -61,10 +61,11 @@ object OnnxDepthScenarioRunner:
       s"Depth scenario evaluation: $modelPath (features=$featureSet, K=$candidateLimit) depth=3 vs depth=2"
     )
 
-    Using.resource(register(CandidateId, modelPath, featureSet, candidateConfig, "Expectimax Depth 3")) { _ =>
-      Using.resource(register(BaselineId, modelPath, featureSet, baselineConfig, "Expectimax Depth 2")) { _ =>
-        val report = SearchEvaluation
-          .run(fixtures, BaselineId, CandidateId)
+    Using.resource(build(CandidateId, modelPath, featureSet, candidateConfig, "Expectimax Depth 3")) { candidate =>
+      Using.resource(build(BaselineId, modelPath, featureSet, baselineConfig, "Expectimax Depth 2")) { baseline =>
+        val registry = candidate.addTo(baseline.addTo(BotRegistry.builtIns))
+        val report   = SearchEvaluation
+          .run(fixtures, BaselineId, CandidateId, registry)
           .fold(error => sys.error(error), identity)
 
         SearchEvaluation.printHuman(report)
@@ -76,14 +77,14 @@ object OnnxDepthScenarioRunner:
       }
     }
 
-  private def register(
+  private def build(
       id: String,
       modelPath: String,
       featureSet: String,
       config: ExpectimaxConfig,
       nameSuffix: String
   ) =
-    OnnxArenaBot.register(
+    OnnxArenaBot.build(
       id,
       OnnxArenaBot.ModelSpec(modelPath, featureSet),
       SearchKind.Expectimax,

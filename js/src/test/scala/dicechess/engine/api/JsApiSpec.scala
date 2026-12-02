@@ -1,11 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package dicechess.engine.api
 
+import scala.annotation.nowarn
 import scala.scalajs.js
 import munit.FunSuite
 import dicechess.engine.domain.*
-import dicechess.engine.search.{ClockState, OpeningBook, TimeManager, TimePolicies, TurnGenerator}
+import dicechess.engine.search.{
+  BotInfo,
+  BotRegistry,
+  ClockState,
+  OpeningBook,
+  ScoredSequence,
+  SearchAlgorithm,
+  TimeManager,
+  TimePolicies,
+  TurnGenerator
+}
 
+@nowarn("cat=deprecation") // Exercises existing JavaScript entry points during the compatibility window.
 class JsApiSpec extends FunSuite:
 
   test("getAvailableBots: returns a list of supported bots") {
@@ -279,6 +291,33 @@ class JsApiSpec extends FunSuite:
     assertEquals(JsApi.canonicalKey("not-a-fen").toOption, None)
   }
 
+  test("bot decisions look up the supplied registry, including a scoped replacement of greedy") {
+    val algorithm = new SearchAlgorithm:
+      def findBestMove(state: GameState): Option[ScoredSequence]                    = None
+      override def shouldOfferDouble(state: GameState, currentStake: Int): Boolean  = true
+      override def shouldAcceptDouble(state: GameState, currentStake: Int): Boolean = true
+      override def shouldOfferDraw(state: GameState): Boolean                       = true
+      override def shouldAcceptDraw(state: GameState): Boolean                      = true
+    val builtIns = JsApi.builtInBotRegistry()
+    val registry = builtIns.withCustomBot(BotInfo("greedy", "Scoped Greedy", "#555", 4, true), algorithm)
+    assertEquals(
+      JsApi.getBestMove(budgetDfen, js.undefined, registry).moves.asInstanceOf[js.Array[js.Dynamic]].length,
+      0
+    )
+    assert(JsApi.getBestMove(budgetDfen, js.undefined, builtIns).moves.asInstanceOf[js.Array[js.Dynamic]].nonEmpty)
+    assert(JsApi.shouldBotOfferDouble(budgetDfen, 1, js.undefined, registry))
+    assert(JsApi.shouldBotAcceptDouble(budgetDfen, 1, js.undefined, registry))
+    assert(JsApi.shouldBotOfferDraw(budgetDfen, js.undefined, registry))
+    assert(JsApi.shouldBotAcceptDraw(budgetDfen, js.undefined, registry))
+
+    val removed = JsApi.withoutBot("GREEDY", registry)
+    assert(!JsApi.shouldBotOfferDraw(budgetDfen, js.undefined, removed))
+    assertEquals(
+      JsApi.getBestMove(budgetDfen, js.undefined, removed).moves.asInstanceOf[js.Array[js.Dynamic]].length,
+      0
+    )
+  }
+
   test("registerOpeningBookBot: registers a decorator that plays the booked move; rejects bad input") {
     try
       val dfen   = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 BPR"
@@ -301,7 +340,7 @@ class JsApiSpec extends FunSuite:
   }
 
   test("registerTacticianBot: a configured experimental bot plays while existing opponents remain intact") {
-    val registry   = dicechess.engine.search.BotRegistry
+    val registry   = BotRegistry
     val aggressive = registry.getAlgorithm("aggressive").get
     try
       val config = js.Dynamic.literal(candidateLimit = 2, kingThreatCp = 3, kingDangerCp = 7, hangingWeight = 0)
