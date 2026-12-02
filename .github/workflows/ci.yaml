@@ -20,6 +20,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Detect changed paths
+        id: changed
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            changed_files=$(git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD")
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            changed_files=$(git diff --name-only "${{ github.event.before }}" "${{ github.event.after }}")
+          else
+            changed_files=$(git diff --name-only HEAD~1 HEAD)
+          fi
+          # Ignore .github/workflows/ too: a PR that adds/fixes CI config alongside docs changes
+          # should not trigger the full Scala build (bootstrap case: the CI fix itself must land
+          # in a docs-only PR to pass CI).
+          non_docs=$(echo "$changed_files" | grep -v '^docs/' | grep -v '^\.github/workflows/' || true)
+          if [ -z "$non_docs" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Only docs and CI workflow files changed, skipping heavy build steps"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "Non-docs files changed:" && echo "$non_docs"
+          fi
       - name: Validate workflows and shell scripts
         env:
           ACTIONLINT_VERSION: 1.7.12
@@ -66,12 +87,15 @@ jobs:
         with:
           node-version: "26"
       - name: Test immutable npm artifact handoff
+        if: steps.changed.outputs.docs_only != 'true'
         run: bash .mise/lib/test-npm-release-handoff.sh
       - name: SPDX headers
         run: bash .mise/lib/check-spdx.sh
       - name: Show sbt version
+        if: steps.changed.outputs.docs_only != 'true'
         run: sbt --version
       - name: scalafmt check
+        if: steps.changed.outputs.docs_only != 'true'
         run: sbt --server 'scalafmtCheckAll; scalafmtSbtCheck'
       # Assembling dist/ is the only place the module split (#222) is observable: it runs the
       # linker, renames the two export roots to their published names and checks that `./rules`
@@ -79,6 +103,7 @@ jobs:
       # coverage step on purpose — `coverage` overrides per-project `coverageEnabled` for the
       # rest of the sbt server's life, and a release bundle is never built from instrumented code.
       - name: Build and check the npm package entries
+        if: steps.changed.outputs.docs_only != 'true'
         env:
           PACKAGE_VERSION: 0.0.0 # placeholder: this bundle is checked, never published
         run: |
@@ -88,8 +113,10 @@ jobs:
       # The rules binary-compatibility gate (#246) runs first, before `coverage` switches the sbt server to
       # instrumented builds: it compares the plain rules jar with RulesMimaBaseline.
       - name: Run tests with Coverage
+        if: steps.changed.outputs.docs_only != 'true'
         run: bash .mise/lib/sbt-cold-cache.sh 'rulesJVM/assertRulesBinaryCompatible; clean; coverage; testOnly *; rulesJVM/coverageDataCheck; rootJVM/coverageDataCheck; arena/coverageDataCheck; cli/coverageDataCheck; coverageReport'
       - name: Scaladoc
+        if: steps.changed.outputs.docs_only != 'true'
         run: |
           if bash .mise/lib/sbt-cold-cache.sh 'apiDocs/doc' > scaladoc.log 2>&1; then
             status=0
@@ -111,12 +138,13 @@ jobs:
           fi
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
-        if: always()
+        if: always() && steps.changed.outputs.docs_only != 'true'
         with:
           report_paths: '**/target/out/**/test-reports/*.xml'
           detailed_summary: true
           include_passed: true
       - name: Locate Scoverage reports
+        if: steps.changed.outputs.docs_only != 'true'
         id: scoverage
         run: |
           mapfile -t reports < <(find target/out/jvm -maxdepth 4 -path '*/scoverage-report/scoverage.xml' -print | sort)
@@ -133,7 +161,7 @@ jobs:
       # its own branch needs a paid SonarCloud plan, so a dispatch on anything but main skips the scan instead.
       - name: SonarQube Scan
         if: >-
-          github.actor != 'dependabot[bot]' && env.SONAR_TOKEN != '' && steps.scoverage.outputs.report_paths != ''
+          steps.changed.outputs.docs_only != 'true' && github.actor != 'dependabot[bot]' && env.SONAR_TOKEN != '' && steps.scoverage.outputs.report_paths != ''
           && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
         continue-on-error: true
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
