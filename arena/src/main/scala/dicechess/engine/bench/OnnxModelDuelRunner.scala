@@ -7,6 +7,7 @@ import com.monovore.decline.*
 import cats.implicits.*
 
 import dicechess.engine.search.{
+  BotRegistry,
   ExpectimaxConfig,
   OnnxSearchOptions,
   RootRescoreModel,
@@ -46,10 +47,7 @@ import dicechess.engine.search.{
   */
 object OnnxModelDuelRunner:
 
-  /** Ids the two sides are registered under. Fixed rather than derived from the file names because [[BotRegistry]] is a
-    * process-wide singleton keyed by id: a stable pair means a second run in the same JVM replaces the previous
-    * registration instead of leaving stale bots behind.
-    */
+  /** Stable registry IDs for the two sides in duel reports. */
   private[bench] val ChallengerId = "onnx-challenger"
   private[bench] val DefenderId   = "onnx-defender"
 
@@ -140,7 +138,7 @@ object OnnxModelDuelRunner:
 
     try
       Using.resource(
-        OnnxArenaBot.register(
+        OnnxArenaBot.build(
           id = ChallengerId,
           model = OnnxArenaBot.ModelSpec(challengerModel, challengerFeatures),
           searchKind = searchKind,
@@ -154,9 +152,9 @@ object OnnxModelDuelRunner:
             tt = table
           )
         )
-      ) { _ =>
+      ) { challenger =>
         Using.resource(
-          OnnxArenaBot.register(
+          OnnxArenaBot.build(
             id = DefenderId,
             model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
             searchKind = searchKind,
@@ -170,8 +168,9 @@ object OnnxModelDuelRunner:
               tt = table
             )
           )
-        ) { _ =>
-          val results = controls.map { tc =>
+        ) { defender =>
+          val registry = challenger.addTo(defender.addTo(BotRegistry.builtIns))
+          val results  = controls.map { tc =>
             currentPreset = tc.toString
             BotMatchRunner.runTimedMatch(
               ChallengerId,
@@ -183,7 +182,8 @@ object OnnxModelDuelRunner:
                 sprtConfig = sprtConfig,
                 botTimeManager = TimeManager(challengerPolicy),
                 baselineTimeManager = TimeManager(defenderPolicy)
-              )
+              ),
+              registry
             )
           }
           BotMatchRunner.printTimedSummary(ChallengerId, DefenderId, results)

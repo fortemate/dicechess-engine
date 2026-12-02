@@ -153,7 +153,7 @@ collapse hook keeps and what it gives up.
 
 ## Bot Registry Integration
 
-`ExpectimaxSearch` is **not** included in `BotRegistry`'s default built-in entries because it requires an injected `evalBatch` function. Hosts instantiate and register custom instances:
+`ExpectimaxSearch` is **not** included in `BotRegistry`'s default built-in entries because it requires an injected `evalBatch` function. Hosts can instantiate it and add it to a derived registry.
 
 ```scala
 import dicechess.engine.domain.{Color, GameState}
@@ -167,13 +167,13 @@ val search = ExpectimaxSearch(
   config = ExpectimaxConfig(candidateLimit = 8, searchDepth = 3)
 )
 
-val registration = BotRegistry.registerCustomBot(
+val registry = BotRegistry.builtIns.withCustomBot(
   BotInfo("expectimax", "Expectimax", "Configurable expectimax with chance nodes.", difficulty = 7, isExperimental = true),
   search
 )
 ```
 
-When finished, call `registration.close()` to unregister the bot and release associated resources.
+Pass the registry to the consumer that runs the search. If the algorithm owns resources, keep them open while any active registry uses it.
 
 ### JavaScript API Usage
 
@@ -184,7 +184,7 @@ In the npm distribution (`@fortemate/dicechess-engine`), `ExpectimaxSearch` is n
 const result = DiceChess.getBestMove(dfen, { algorithm: "expectimax" });
 ```
 
-without previously registering a custom bot named `"expectimax"` will **silently fall back to the default algorithm (`Greedy (L3)`)**.
+falls back to the default Greedy algorithm.
 :::
 
 ---

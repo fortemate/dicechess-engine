@@ -4,7 +4,8 @@
  *
  * The functions are identical in name and behaviour to their counterparts on `DiceChess`
  * in the full entry; this entry simply does not reach the search package, so a host that
- * only validates and renders games never downloads the bots.
+ * only validates and renders games never downloads the bots. Bot registries and bot
+ * decisions are available from the full engine entry.
  *
  *     import { DiceChess } from '@fortemate/dicechess-engine/rules';
  */

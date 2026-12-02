@@ -101,23 +101,19 @@ object EndgameSuiteRunner:
       seed: Long = 42L,
       suitePath: Option[String] = None,
       categoryFilter: Option[String] = None,
-      jsonPath: Option[String] = None
+      jsonPath: Option[String] = None,
+      registry: BotRegistry = BotRegistry.builtIns
   ): List[PositionMatchSummary] =
     val suite = EndgameBenchmarkCatalog.load(suitePath).fold(err => sys.error(err), identity)
 
-    val candidateAlgo = BotRegistry
-      .getAlgorithm(candidateBotId)
+    val candidate = registry
+      .getBot(candidateBotId)
       .getOrElse(sys.error(s"Candidate bot '$candidateBotId' not found in BotRegistry!"))
-    val baselineAlgo = BotRegistry
-      .getAlgorithm(baselineBotId)
+    val baseline = registry
+      .getBot(baselineBotId)
       .getOrElse(sys.error(s"Baseline bot '$baselineBotId' not found in BotRegistry!"))
-
-    val candidateInfo = BotRegistry.availableBots
-      .find(_.id.equalsIgnoreCase(candidateBotId))
-      .getOrElse(sys.error(s"Candidate bot info '$candidateBotId' not found"))
-    val baselineInfo = BotRegistry.availableBots
-      .find(_.id.equalsIgnoreCase(baselineBotId))
-      .getOrElse(sys.error(s"Baseline bot info '$baselineBotId' not found"))
+    val candidateInfo = candidate.info
+    val baselineInfo  = baseline.info
 
     val positions = categoryFilter match
       case Some(cat) =>
@@ -137,7 +133,7 @@ object EndgameSuiteRunner:
     println("=" * 95)
 
     val summaries = for pos <- positions yield
-      val matchResult = BotMatchRunner.runMatch(candidateAlgo, baselineAlgo, gamesPerColor, pos.state, seed)
+      val matchResult = BotMatchRunner.runMatch(candidate.algorithm, baseline.algorithm, gamesPerColor, pos.state, seed)
       val summary     = computePositionSummary(pos, matchResult)
       summary
 

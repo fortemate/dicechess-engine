@@ -67,4 +67,42 @@ for (const api of [full, full.DiceChess]) {
   }
 }
 
-console.log(`Configured turn and roll APIs passed for ${entry}`);
+// Pass handles between standalone and object exports to cover the real JS/Wasm boundary.
+const builtIns = full.builtInBotRegistry();
+const tactics = { candidateLimit: 2, kingThreatCp: 3, kingDangerCp: 7, hangingWeight: 0 };
+const dfen = '7k/8/8/8/8/8/P7/K7 w - - 0 1 P';
+const bookKey = '7k/8/8/8/8/8/P7/K7 w - - P';
+const book = full.DiceChess.withOpeningBookBot(bookKey + '\ta2a4\n', 'greedy', 'greedy', 'Scoped Book', builtIns);
+assert.ok(book);
+const registry = full.withTacticianBot(tactics, 'local-tactician', 'Local Tactician', book);
+assert.ok(registry);
+assert.equal(full.withTacticianBot(tactics, 'LOCAL-TACTICIAN', 'Duplicate', registry), undefined);
+assert.equal(full.withOpeningBookBot('invalid', 'missing', 'book', 'Invalid', registry), undefined);
+assert.deepEqual(full.getBestMove(dfen, undefined, registry).moves.map(move => [move.from, move.to]), [['a2', 'a4']]);
+const ids = bots => bots.map(bot => bot.id);
+assert.equal(ids(full.getAvailableBots(builtIns)).length, 7);
+assert.ok(ids(full.DiceChess.getAvailableBots(registry)).includes('local-tactician'));
+assert.ok(!ids(full.getAvailableBots()).includes('local-tactician'));
+assert.equal(full.DiceChess.getAvailableBots(builtIns).find(bot => bot.id === 'greedy').name, 'Greedy');
+
+const pruned = full.DiceChess.withoutBot('GREEDY', registry);
+assert.ok(!ids(full.getAvailableBots(pruned)).includes('greedy'));
+assert.deepEqual(full.DiceChess.getBestMove(dfen, undefined, pruned).moves, []);
+assert.equal(full.shouldBotOfferDouble(dfen, 1, undefined, pruned), false);
+assert.equal(full.DiceChess.shouldBotAcceptDouble(dfen, 1, undefined, pruned), false);
+assert.equal(full.shouldBotOfferDraw(dfen, undefined, pruned), false);
+assert.equal(full.DiceChess.shouldBotAcceptDraw(dfen, undefined, pruned), false);
+
+assert.ok(full.DiceChess.registerOpeningBookBot(bookKey + '\ta2a3\n', 'greedy', 'greedy', 'Legacy Book'));
+assert.equal(full.getAvailableBots().find(bot => bot.id === 'greedy').name, 'Legacy Book');
+assert.deepEqual(full.getBestMove(dfen).moves.map(move => [move.from, move.to]), [['a2', 'a3']]);
+assert.deepEqual(full.getBestMove(dfen, undefined, registry).moves.map(move => [move.from, move.to]), [['a2', 'a4']]);
+assert.equal(full.getAvailableBots(builtIns).find(bot => bot.id === 'greedy').name, 'Greedy');
+if (rules) {
+  for (const api of [rules, rules.DiceChess]) {
+    assert.equal(api.builtInBotRegistry, undefined);
+    assert.equal(api.withOpeningBookBot, undefined);
+  }
+}
+
+console.log('Configured turn, roll and bot APIs passed for ' + entry);

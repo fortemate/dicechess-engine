@@ -112,10 +112,10 @@ val source    = Source.fromFile("opening_book.tsv")
 val tsvString = try source.mkString finally source.close()
 
 val book     = OpeningBookParser.parse(tsvString).fold(error => throw error, identity)
-val baseBot  = BotRegistry.getAlgorithm("aggressive").get
+val baseBot  = BotRegistry.builtIns.getAlgorithm("aggressive").get
 val decorated = OpeningBookBot.decorate(baseBot, book)
 
-val registration = BotRegistry.registerCustomBot(
+val registry = BotRegistry.builtIns.withCustomBot(
   BotInfo(
     id = "aggressive-book",
     name = "Aggressive + Book",
@@ -126,28 +126,26 @@ val registration = BotRegistry.registerCustomBot(
   decorated
 )
 
-// When the bot is no longer needed:
-registration.close()
 ```
 
 ### JavaScript / TypeScript (Scala.js)
 
-The JavaScript API exposes `registerOpeningBookBot` on `DiceChess`:
+Derive a registry with `DiceChess.withOpeningBookBot`, then pass it to the search.
 
 ```typescript
 import { DiceChess } from '@fortemate/dicechess-engine';
 
 const tsvString = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - BPR\te2e4,f1c4\n";
 
-const ok = DiceChess.registerOpeningBookBot(
+const registry = DiceChess.withOpeningBookBot(
   tsvString,
   "aggressive",       // base bot ID
   "aggressive-book",  // new custom bot ID
   "Aggressive + Book" // new bot display name
 );
 
-if (ok) {
-  const result = DiceChess.getBestMove(dfen, { algorithm: "aggressive-book" });
+if (registry) {
+  const result = DiceChess.getBestMove(dfen, { algorithm: "aggressive-book" }, registry);
   console.log("Book turn:", result.moves);
 }
 ```

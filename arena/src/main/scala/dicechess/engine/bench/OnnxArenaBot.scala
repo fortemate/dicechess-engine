@@ -7,22 +7,14 @@ import dicechess.engine.search.{
   ExpectimaxConfig,
   OnnxEvalSearch,
   OnnxExpectimaxSearch,
-  OnnxSearchOptions
+  OnnxSearchOptions,
+  SearchAlgorithm
 }
 
-/** Makes an ONNX model playable by the arena, by giving it a [[BotRegistry]] id.
+/** Builds an ONNX bot whose native session lives for the duration of a match or scenario run.
   *
-  * [[BotMatchRunner]] resolves both sides of a match by registry id, and a model file is not a registry bot until
-  * something registers it — so every ONNX runner that wants to reuse the engine's own match code has to perform this
-  * step first. Keeping it here is what lets those runners differ only in what they measure.
-  *
-  * Both search depths live here because the arena needs whichever one the bot under discussion actually runs:
-  * `dicechess-house-bots` picks between them with `ORACLE_SEARCH`, and an expensive evaluator that is only viable at
-  * one ply cannot be reproduced by a 2-ply-only harness.
-  *
-  * The bot owns a native onnxruntime session. Closing the returned [[BotRegistry.Registration]] (e.g. via
-  * [[scala.util.Using]]) both closes that session and removes the id from [[BotRegistry]], so a later run in the same
-  * JVM does not find a closed session still reachable by id (#589).
+  * Keep the bot inside a [[scala.util.Using]] scope when adding it to a local registry. Registry snapshots do not own
+  * the session, so closing the bot invalidates entries that refer to it.
   */
 private[bench] object OnnxArenaBot:
 
@@ -35,7 +27,12 @@ private[bench] object OnnxArenaBot:
     */
   final case class ModelSpec(path: String, featureSet: String)
 
-  /** Builds and registers an ONNX bot.
+  final case class Bot(info: BotInfo, algorithm: SearchAlgorithm & AutoCloseable) extends AutoCloseable:
+    def addTo(registry: BotRegistry): BotRegistry = registry.withCustomBot(info, algorithm)
+
+    def close(): Unit = algorithm.close()
+
+  /** Builds an ONNX bot with its registry metadata.
     *
     * @param id
     *   registry identifier for the custom bot
@@ -53,7 +50,7 @@ private[bench] object OnnxArenaBot:
     * @param options
     *   search-tuning options (stats sink, root rescoring, pre-ranking, transposition table)
     */
-  def register(
+  def build(
       id: String,
       model: ModelSpec,
       searchKind: SearchKind,
@@ -61,7 +58,7 @@ private[bench] object OnnxArenaBot:
       difficulty: Int,
       description: String,
       options: OnnxSearchOptions = OnnxSearchOptions()
-  ): BotRegistry.Registration =
+  ): Bot =
     val extract     = ArenaOptions.extractFeatures(model.featureSet)
     val (bot, name) = searchKind match
       case SearchKind.OnePly =>
@@ -80,7 +77,7 @@ private[bench] object OnnxArenaBot:
           s"ONNX Expectimax (${model.featureSet}, K=${config.candidateLimit})"
         )
 
-    BotRegistry.registerCustomBot(
+    Bot(
       BotInfo(
         id = id,
         name = name,

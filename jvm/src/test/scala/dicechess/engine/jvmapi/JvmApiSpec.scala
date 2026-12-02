@@ -4,6 +4,7 @@ package dicechess.engine.jvmapi
 import munit.FunSuite
 
 import java.util as ju
+import scala.annotation.nowarn
 import scala.jdk.CollectionConverters.*
 
 /** Semantics of the facade's autonomous-loop surface (#616), on the positions a self-play game does not reliably reach:
@@ -13,6 +14,7 @@ import scala.jdk.CollectionConverters.*
   * reachable from Java, and a Java suite is a clumsy place to pin edge-case semantics. The two are complementary, not
   * duplicates.
   */
+@nowarn("cat=deprecation") // The concurrent registration test covers the legacy facade.
 class JvmApiSpec extends FunSuite:
 
   private val StartDfen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 -"

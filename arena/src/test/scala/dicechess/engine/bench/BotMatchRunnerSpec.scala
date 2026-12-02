@@ -475,10 +475,11 @@ class BotMatchRunnerSpec extends FunSuite:
   }
 
   test("arenaReportJson: schema round-trips through render/parse") {
-    val baseInfo     = BotRegistry.availableBots.find(_.id == "greedy").getOrElse(fail("greedy not registered"))
-    val result       = BotMatchRunner.runMatch(AggressiveSearch, GreedySearch, 3)
-    val opponentInfo = BotRegistry.availableBots.find(_.id == "aggressive").getOrElse(fail("aggressive not registered"))
-    val json         =
+    val baseInfo = BotRegistry.builtIns.availableBots.find(_.id == "greedy").getOrElse(fail("greedy not registered"))
+    val result   = BotMatchRunner.runMatch(AggressiveSearch, GreedySearch, 3)
+    val opponentInfo =
+      BotRegistry.builtIns.availableBots.find(_.id == "aggressive").getOrElse(fail("aggressive not registered"))
+    val json =
       BotMatchRunner.arenaReportJson(
         "greedy",
         baseInfo,

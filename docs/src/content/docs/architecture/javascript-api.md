@@ -330,12 +330,33 @@ function endTurn(dfen: string, options?: RulesOptions): string | undefined
 
 ---
 
-### `getAvailableBots`
+### Bot registries
 
-Returns all available bots (search algorithms) supported by the engine.
+Use `builtInBotRegistry()` for an independent registry of the seven built-in
+bots. The update functions return new registries and default to the built-ins.
+They are available through the full JavaScript and WebAssembly engine.
 
 ```typescript
-function getAvailableBots(): {
+function builtInBotRegistry(): BotRegistry
+function withoutBot(id: string, registry?: BotRegistry): BotRegistry
+function withOpeningBookBot(
+    tsvString: string, baseBotId: string, newBotId: string, newBotName: string,
+    registry?: BotRegistry
+): BotRegistry | undefined
+```
+
+Pass a registry to listing, move search, doubling and draw decisions. With an
+explicit registry, unknown ids fall back to its `greedy` entry. If that entry
+is also absent, move search returns no moves and doubling and draw decisions
+return `false`. Calls without a registry still see bots installed through
+the deprecated `registerOpeningBookBot` and `registerTacticianBot` methods.
+
+### `getAvailableBots`
+
+Lists bots in the supplied registry or in the legacy registry when omitted.
+
+```typescript
+function getAvailableBots(registry?: BotRegistry): {
     id: string,
     name: string,
     description: string,
@@ -348,9 +369,9 @@ function getAvailableBots(): {
 
 ---
 
-### `registerTacticianBot`
+### `withTacticianBot`
 
-Registers an experimental tactical search under an unused bot id. The host must
+Adds an experimental tactical search under an unused id in a derived registry. The host must
 supply every profile field; the engine provides no default profile.
 
 ```typescript
@@ -361,15 +382,16 @@ interface TacticianConfig {
     hangingWeight: number;
 }
 
-function registerTacticianBot(config: TacticianConfig, newBotId: string, newBotName: string): boolean
+function withTacticianBot(
+    config: TacticianConfig, newBotId: string, newBotName: string, registry?: BotRegistry
+): BotRegistry | undefined
 ```
 
 `candidateLimit` must be a positive integer; both centipawn fields must be
 nonnegative integers. These integer fields must fit a signed integer.
 `hangingWeight` must be finite and nonnegative. The id and name must be nonblank.
-Malformed profiles and occupied ids return `false`, leaving existing bots intact.
-Successful registration returns `true` and exposes the bot through
-`getAvailableBots()` with `isExperimental: true`; pass its id to `getBestMove`.
+Malformed profiles and occupied ids return `undefined`. Pass the derived
+registry to `getAvailableBots` to see the new bot and to `getBestMove` to select it.
 
 The candidate limit bounds tactical rescoring after cheap move ranking. Legal
 turn generation and the overall call remain synchronous, with no wall-clock
@@ -411,7 +433,7 @@ interface BestMoveOptions {
     timeBudgetMs?: number
 }
 
-function getBestMove(dfen: string, options?: BestMoveOptions): {
+function getBestMove(dfen: string, options?: BestMoveOptions, registry?: BotRegistry): {
     moves: { from: string, to: string, promotion?: string }[],
     score: number,
     timeTakenMs: number,
@@ -468,7 +490,7 @@ function getPieceFromDice(dice: number): string | null
 Evaluates whether the bot should offer a double before its turn.
 
 ```typescript
-function shouldBotOfferDouble(dfen: string, currentStake: number, options?: { algorithm?: string }): boolean
+function shouldBotOfferDouble(dfen: string, currentStake: number, options?: { algorithm?: string }, registry?: BotRegistry): boolean
 ```
 
 - `dfen`: The current game state in DFEN format.
@@ -480,7 +502,7 @@ function shouldBotOfferDouble(dfen: string, currentStake: number, options?: { al
 Evaluates whether the bot should accept a double offered by the opponent.
 
 ```typescript
-function shouldBotAcceptDouble(dfen: string, newStake: number, options?: { algorithm?: string }): boolean
+function shouldBotAcceptDouble(dfen: string, newStake: number, options?: { algorithm?: string }, registry?: BotRegistry): boolean
 ```
 
 - `dfen`: The current game state in DFEN format.
@@ -496,7 +518,7 @@ function shouldBotAcceptDouble(dfen: string, newStake: number, options?: { algor
 Evaluates whether the bot should offer a draw.
 
 ```typescript
-function shouldBotOfferDraw(dfen: string, options?: { algorithm?: string }): boolean
+function shouldBotOfferDraw(dfen: string, options?: { algorithm?: string }, registry?: BotRegistry): boolean
 ```
 
 - `dfen`: The current game state in DFEN format.
@@ -507,7 +529,7 @@ function shouldBotOfferDraw(dfen: string, options?: { algorithm?: string }): boo
 Evaluates whether the bot should accept a draw offered by the opponent.
 
 ```typescript
-function shouldBotAcceptDraw(dfen: string, options?: { algorithm?: string }): boolean
+function shouldBotAcceptDraw(dfen: string, options?: { algorithm?: string }, registry?: BotRegistry): boolean
 ```
 
 - `dfen`: The current game state in DFEN format.

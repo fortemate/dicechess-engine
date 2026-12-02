@@ -11,6 +11,7 @@ import dicechess.engine.search.{
   MonteCarloEquity,
   OpeningBookBot,
   OpeningBookParser,
+  SearchAlgorithm,
   TacticianConfig,
   TimeBudgetedSearch,
   TimeManager,
@@ -57,16 +58,20 @@ object JsApi:
     *   An array of bot metadata objects.
     */
   @JSExportTopLevel("getAvailableBots")
-  def getAvailableBots(): js.Array[js.Dynamic] =
-    BotRegistry.availableBots.map { bot =>
-      js.Dynamic.literal(
-        id = bot.id,
-        name = bot.name,
-        description = bot.description,
-        difficulty = bot.difficulty,
-        isExperimental = bot.isExperimental
-      )
-    }.toJSArray
+  def getAvailableBots(registry: js.UndefOr[BotRegistry] = js.undefined): js.Array[js.Dynamic] =
+    registry
+      .getOrElse(BotRegistry.legacySnapshot)
+      .availableBots
+      .map { bot =>
+        js.Dynamic.literal(
+          id = bot.id,
+          name = bot.name,
+          description = bot.description,
+          difficulty = bot.difficulty,
+          isExperimental = bot.isExperimental
+        )
+      }
+      .toJSArray
 
   /** Returns stable ids of all built-in time-management policies, so a host can validate persisted configuration or
     * build a selector without duplicating the engine's policy registry.
@@ -291,17 +296,42 @@ object JsApi:
   @JSExportTopLevel("getPieceFromDice")
   def getPieceFromDice(dice: Int): String | Null = RulesOps.getPieceFromDice(dice)
 
-  /** Registers a runtime bot that consults an opening book before delegating to an existing bot.
-    *
-    * `tsvString` is an [[dicechess.engine.search.OpeningBook]] TSV string (canonical key, tab, comma-separated moves);
-    * the new bot wraps `baseBotId` with an [[dicechess.engine.search.OpeningBookBot]] and is exposed under `newBotId`
-    * for subsequent [[getBestMove]] calls. This lets a host (a private extension, the analytics backend, the trainer)
-    * attach a data-driven opening book at runtime without shipping the book inside the engine. See
-    * [[dicechess.engine.search.BotRegistry.registerCustomBot]] for the single-threaded-setup expectation.
-    *
-    * @return
-    *   `true` when the base bot exists and the TSV parses (the bot is registered); `false` otherwise (no change).
-    */
+  /** Starts an independent bot registry with the engine's built-in bots. */
+  @JSExportTopLevel("builtInBotRegistry")
+  def builtInBotRegistry(): BotRegistry = BotRegistry.builtIns
+
+  /** Derives a registry without the given bot id. */
+  @JSExportTopLevel("withoutBot")
+  def withoutBot(id: String, registry: js.UndefOr[BotRegistry] = js.undefined): BotRegistry =
+    registry.getOrElse(BotRegistry.builtIns).withoutBot(id)
+
+  /** Derives a registry with an opening-book decorator. An invalid TSV or missing base bot yields undefined. */
+  @JSExportTopLevel("withOpeningBookBot")
+  def withOpeningBookBot(
+      tsvString: String,
+      baseBotId: String,
+      newBotId: String,
+      newBotName: String,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): js.UndefOr[BotRegistry] =
+    val source = registry.getOrElse(BotRegistry.builtIns)
+    openingBookEntry(source, tsvString, baseBotId, newBotId, newBotName)
+      .map(entry => source.withCustomBot(entry.info, entry.algorithm))
+      .orUndefined
+
+  /** Adds a configured Tactician to a derived registry. Invalid settings or an occupied id yield undefined. */
+  @JSExportTopLevel("withTacticianBot")
+  def withTacticianBot(
+      config: js.Dynamic,
+      newBotId: String,
+      newBotName: String,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): js.UndefOr[BotRegistry] =
+    val source = registry.getOrElse(BotRegistry.builtIns)
+    tacticianConfig(config).flatMap(source.withTacticianBot(_, newBotId, newBotName)).orUndefined
+
+  /** Registers an opening-book decorator for calls that omit a registry. */
+  @deprecated("Use withOpeningBookBot and pass the resulting registry to bot calls.", "0.19.1")
   @JSExportTopLevel("registerOpeningBookBot")
   def registerOpeningBookBot(
       tsvString: String,
@@ -309,33 +339,37 @@ object JsApi:
       newBotId: String,
       newBotName: String
   ): Boolean =
-    // Exported to JS, so any argument may arrive as `null`; reject rather than throw on eager parsing.
-    Option(tsvString).isDefined && Option(baseBotId).isDefined
-      && Option(newBotId).isDefined && Option(newBotName).isDefined
-      && {
-        (BotRegistry.getAlgorithm(baseBotId), OpeningBookParser.parse(tsvString)) match
-          case (Some(baseBot), Right(book)) =>
-            val difficulty =
-              BotRegistry.availableBots.find(_.id.equalsIgnoreCase(baseBotId)).map(_.difficulty).getOrElse(5)
-            val info = BotInfo(
-              id = newBotId,
-              name = newBotName,
-              description = s"Opening-book bot decorating '$baseBotId'.",
-              difficulty = difficulty,
-              isExperimental = true
-            )
-            // `decorate` preserves the base bot's time-budget capability (a plain bot stays plain).
-            BotRegistry.registerCustomBot(info, OpeningBookBot.decorate(baseBot, book))
-            true
-          case _ => false
-      }
+    openingBookEntry(BotRegistry.legacySnapshot, tsvString, baseBotId, newBotId, newBotName).exists { entry =>
+      BotRegistry.registerCustomBot(entry.info, entry.algorithm)
+      true
+    }
 
-  /** Registers an experimental Tactician under an unused id, with an explicit host-supplied profile. Returns false for
-    * malformed settings or an existing id; built-in opponents are never replaced.
-    */
+  /** Registers a configured Tactician for calls that omit a registry. */
+  @deprecated("Use withTacticianBot and pass the resulting registry to bot calls.", "0.19.1")
   @JSExportTopLevel("registerTacticianBot")
   def registerTacticianBot(config: js.Dynamic, newBotId: String, newBotName: String): Boolean =
-    val parsed = Option(config.asInstanceOf[AnyRef])
+    tacticianConfig(config).exists(profile => BotRegistry.registerTacticianBot(profile, newBotId, newBotName).isDefined)
+
+  private def openingBookEntry(
+      registry: BotRegistry,
+      tsvString: String,
+      baseBotId: String,
+      newBotId: String,
+      newBotName: String
+  ): Option[BotRegistry.Entry] =
+    for
+      tsv  <- Option(tsvString)
+      id   <- Option(newBotId)
+      name <- Option(newBotName)
+      base <- registry.getBot(baseBotId)
+      book <- OpeningBookParser.parse(tsv).toOption
+    yield BotRegistry.Entry(
+      BotInfo(id, name, s"Opening-book bot decorating '$baseBotId'.", base.info.difficulty, isExperimental = true),
+      OpeningBookBot.decorate(base.algorithm, book)
+    )
+
+  private def tacticianConfig(config: js.Dynamic): Option[TacticianConfig] =
+    Option(config.asInstanceOf[AnyRef])
       .filter(_ => js.typeOf(config) == "object" && !js.Array.isArray(config))
       .flatMap { _ =>
         def integer(key: String): Option[Int] =
@@ -347,7 +381,6 @@ object JsApi:
           hanging <- numField(config, "hangingWeight").filter(_ >= 0)
         yield TacticianConfig(limit, attack, danger, hanging)
       }
-    parsed.exists(profile => BotRegistry.registerTacticianBot(profile, newBotId, newBotName).isDefined)
 
   /** Web Worker transport + rollout-granularity slack subtracted from the time-managed budget (see
     * [[dicechess.engine.search.TimeManager.budgetMs]]). The engine runs inside a worker, so a `postMessage` round-trip
@@ -383,52 +416,52 @@ object JsApi:
     *   when the search was unbounded).
     */
   @JSExportTopLevel("getBestMove")
-  def getBestMove(dfen: String, options: js.UndefOr[js.Dynamic]): js.Dynamic =
-    if Option(dfen).isEmpty then js.Dynamic.literal(moves = js.Array(), score = 0, timeTakenMs = 0, budgetMs = 0)
-    else
-      val searchAlgo = resolveAlgorithm(options)
+  def getBestMove(
+      dfen: String,
+      options: js.UndefOr[js.Dynamic] = js.undefined,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): js.Dynamic =
+    botPosition(dfen, options, registry) match
+      case None                      => js.Dynamic.literal(moves = js.Array(), score = 0, timeTakenMs = 0, budgetMs = 0)
+      case Some((state, searchAlgo)) =>
+        val start    = System.currentTimeMillis()
+        val budgetMs = searchAlgo match
+          case _: TimeBudgetedSearch =>
+            clockOption(options, state.fullMoveNumber)
+              .map(clock => timeManagerOption(options).budgetMs(clock, WorkerOverheadBufferMs))
+              .orElse(intOption(options, "timeBudgetMs").filter(_ > 0).map(_.toLong))
+              .getOrElse(0L)
+          case _ => 0L
 
-      FenParser.parse(dfen) match
-        case Left(_)      => js.Dynamic.literal(moves = js.Array(), score = 0, timeTakenMs = 0, budgetMs = 0)
-        case Right(state) =>
-          val start    = System.currentTimeMillis()
-          val budgetMs = searchAlgo match
-            case _: TimeBudgetedSearch =>
-              clockOption(options, state.fullMoveNumber)
-                .map(clock => timeManagerOption(options).budgetMs(clock, WorkerOverheadBufferMs))
-                .orElse(intOption(options, "timeBudgetMs").filter(_ > 0).map(_.toLong))
-                .getOrElse(0L)
-            case _ => 0L
+        val scored = searchAlgo match
+          case tb: TimeBudgetedSearch if budgetMs > 0 =>
+            val deadlineNanos = System.nanoTime() + math.min(budgetMs, MaxDeadlineBudgetMs) * 1_000_000L
+            tb.findBestMove(state, deadlineNanos, new Random())
+          case _ =>
+            searchAlgo.findBestMove(state)
 
-          val scored = searchAlgo match
-            case tb: TimeBudgetedSearch if budgetMs > 0 =>
-              val deadlineNanos = System.nanoTime() + math.min(budgetMs, MaxDeadlineBudgetMs) * 1_000_000L
-              tb.findBestMove(state, deadlineNanos, new Random())
-            case _ =>
-              searchAlgo.findBestMove(state)
-
-          scored match
-            case None =>
+        scored match
+          case None =>
+            js.Dynamic.literal(
+              moves = js.Array(),
+              score = 0,
+              timeTakenMs = (System.currentTimeMillis() - start).toInt,
+              budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
+            )
+          case Some(scoredSeq) =>
+            val jsMoves = scoredSeq.moves.map { m =>
               js.Dynamic.literal(
-                moves = js.Array(),
-                score = 0,
-                timeTakenMs = (System.currentTimeMillis() - start).toInt,
-                budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
+                from = m.fromSquare.toNotation,
+                to = m.toSquare.toNotation,
+                promotion = m.promotionPieceType.map(_.asNotation).orUndefined
               )
-            case Some(scoredSeq) =>
-              val jsMoves = scoredSeq.moves.map { m =>
-                js.Dynamic.literal(
-                  from = m.fromSquare.toNotation,
-                  to = m.toSquare.toNotation,
-                  promotion = m.promotionPieceType.map(_.asNotation).orUndefined
-                )
-              }.toJSArray
-              js.Dynamic.literal(
-                moves = jsMoves,
-                score = scoredSeq.score,
-                timeTakenMs = (System.currentTimeMillis() - start).toInt,
-                budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
-              )
+            }.toJSArray
+            js.Dynamic.literal(
+              moves = jsMoves,
+              score = scoredSeq.score,
+              timeTakenMs = (System.currentTimeMillis() - start).toInt,
+              budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
+            )
 
   /** Applies a move to the given DFEN and returns the resulting state.
     *
@@ -479,46 +512,52 @@ object JsApi:
   /** Determines whether the bot should offer a double before its dice roll.
     */
   @JSExportTopLevel("shouldBotOfferDouble")
-  def shouldBotOfferDouble(dfen: String, currentStake: Int, options: js.UndefOr[js.Dynamic]): Boolean =
-    if Option(dfen).isEmpty then false
-    else
-      val searchAlgo = resolveAlgorithm(options)
-      FenParser.parse(dfen) match
-        case Left(_)      => false
-        case Right(state) => searchAlgo.shouldOfferDouble(state, currentStake)
+  def shouldBotOfferDouble(
+      dfen: String,
+      currentStake: Int,
+      options: js.UndefOr[js.Dynamic] = js.undefined,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): Boolean =
+    botPosition(dfen, options, registry).exists { case (state, algorithm) =>
+      algorithm.shouldOfferDouble(state, currentStake)
+    }
 
   /** Determines whether the bot should accept (Take) or decline (Drop) a double from the opponent.
     */
   @JSExportTopLevel("shouldBotAcceptDouble")
-  def shouldBotAcceptDouble(dfen: String, currentStake: Int, options: js.UndefOr[js.Dynamic]): Boolean =
-    if Option(dfen).isEmpty then false
-    else
-      val searchAlgo = resolveAlgorithm(options)
-      FenParser.parse(dfen) match
-        case Left(_)      => false
-        case Right(state) => searchAlgo.shouldAcceptDouble(state, currentStake)
+  def shouldBotAcceptDouble(
+      dfen: String,
+      currentStake: Int,
+      options: js.UndefOr[js.Dynamic] = js.undefined,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): Boolean =
+    botPosition(dfen, options, registry).exists { case (state, algorithm) =>
+      algorithm.shouldAcceptDouble(state, currentStake)
+    }
 
   /** Determines whether the bot should offer a draw.
     */
   @JSExportTopLevel("shouldBotOfferDraw")
-  def shouldBotOfferDraw(dfen: String, options: js.UndefOr[js.Dynamic]): Boolean =
-    if Option(dfen).isEmpty then false
-    else
-      val searchAlgo = resolveAlgorithm(options)
-      FenParser.parse(dfen) match
-        case Left(_)      => false
-        case Right(state) => searchAlgo.shouldOfferDraw(state)
+  def shouldBotOfferDraw(
+      dfen: String,
+      options: js.UndefOr[js.Dynamic] = js.undefined,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): Boolean =
+    botPosition(dfen, options, registry).exists { case (state, algorithm) =>
+      algorithm.shouldOfferDraw(state)
+    }
 
   /** Determines whether the bot should accept a draw offered by the opponent.
     */
   @JSExportTopLevel("shouldBotAcceptDraw")
-  def shouldBotAcceptDraw(dfen: String, options: js.UndefOr[js.Dynamic]): Boolean =
-    if Option(dfen).isEmpty then false
-    else
-      val searchAlgo = resolveAlgorithm(options)
-      FenParser.parse(dfen) match
-        case Left(_)      => false
-        case Right(state) => searchAlgo.shouldAcceptDraw(state)
+  def shouldBotAcceptDraw(
+      dfen: String,
+      options: js.UndefOr[js.Dynamic] = js.undefined,
+      registry: js.UndefOr[BotRegistry] = js.undefined
+  ): Boolean =
+    botPosition(dfen, options, registry).exists { case (state, algorithm) =>
+      algorithm.shouldAcceptDraw(state)
+    }
 
   /** Estimates pre-roll equity for `dfen` with a Rao-Blackwellized Monte-Carlo rollout.
     *
@@ -640,16 +679,20 @@ object JsApi:
         }
       }
 
-  private def resolveAlgorithm(options: js.UndefOr[js.Dynamic]): dicechess.engine.search.SearchAlgorithm =
-    val algoName = options.toOption
-      .filter(Option(_).isDefined)
-      .flatMap { opt =>
-        val alg = opt.selectDynamic("algorithm")
-        if scala.scalajs.js.typeOf(alg) == "string" then Some(alg.asInstanceOf[String])
-        else None
-      }
-      .getOrElse("greedy")
-    BotRegistry.getAlgorithm(algoName).getOrElse(BotRegistry.defaultAlgorithm)
+  private def botPosition(
+      dfen: String,
+      options: js.UndefOr[js.Dynamic],
+      registry: js.UndefOr[BotRegistry]
+  ): Option[(GameState, SearchAlgorithm)] =
+    val id        = stringOption(options, "algorithm").getOrElse("greedy")
+    val algorithm = registry.toOption match
+      case Some(source) => source.getAlgorithm(id).orElse(source.getAlgorithm("greedy"))
+      case None         => Some(BotRegistry.legacySnapshot.getAlgorithm(id).getOrElse(BotRegistry.defaultAlgorithm))
+    for
+      fen   <- Option(dfen)
+      state <- FenParser.parse(fen).toOption
+      bot   <- algorithm
+    yield (state, bot)
 
 /** A JavaScript object exposes its methods to consumers on both the JS and Wasm backends. */
 @JSExportTopLevel("DiceChess")

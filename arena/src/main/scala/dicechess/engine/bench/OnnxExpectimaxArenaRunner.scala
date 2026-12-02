@@ -2,6 +2,7 @@
 package dicechess.engine.bench
 
 import scala.io.Source
+import scala.util.Using
 
 import com.monovore.decline.*
 import cats.implicits.*
@@ -70,28 +71,21 @@ object OnnxExpectimaxArenaRunner:
         val rootRescore =
           cfg.rescoreModelPath.map(path => RootRescoreModel(path, KcpFeatures.extract, cfg.rescoreWeight))
 
-        val opponentInfo = BotRegistry.availableBots
-          .find(_.id.equalsIgnoreCase(cfg.opponentId))
+        val opponentInfo = BotRegistry.builtIns
+          .getBot(cfg.opponentId)
+          .map(_.info)
           .getOrElse(sys.error(s"Unknown opponent bot '${cfg.opponentId}'"))
 
         val botId = "onnx-expectimax"
-        val bot   = new OnnxExpectimaxSearch(
-          cfg.modelPath,
-          ExpectimaxConfig(cfg.candidateLimit),
-          extractFeatures,
-          rootRescore,
-          cfg.preRankWithModel
-        )
-        // registration is set only once BotRegistry actually holds an entry for botId; botNeedsOwnClose records
-        // whether that entry is the *decorated* algorithm rather than `bot` itself, so `finally` knows whether
-        // closing the registration already closed `bot` or whether `bot` still needs its own close call. Both start
-        // at the "close `bot` myself" default, so any failure before registration succeeds (including a bad opening
-        // book) still closes the ONNX session instead of leaking it.
-        var registration: Option[BotRegistry.Registration] = None
-        var botNeedsOwnClose                               = true
-        try
-          // With a book, the *decorated* algorithm is registered while `bot` is kept for closing the ONNX session —
-          // the decorator owns no resources of its own, so the registration handle alone would not close it.
+        Using.resource(
+          new OnnxExpectimaxSearch(
+            cfg.modelPath,
+            ExpectimaxConfig(cfg.candidateLimit),
+            extractFeatures,
+            rootRescore,
+            cfg.preRankWithModel
+          )
+        ) { bot =>
           val book = cfg.bookPath.map { path =>
             val tsv =
               val source = Source.fromFile(path)
@@ -102,19 +96,16 @@ object OnnxExpectimaxArenaRunner:
               .fold(error => sys.error(s"Failed to parse opening book '$path': ${error.getMessage}"), identity)
           }
           val algorithm = book.fold(bot: SearchAlgorithm)(entries => OpeningBookBot.decorate(bot, entries))
-          registration = Some(
-            BotRegistry.registerCustomBot(
-              BotInfo(
-                id = botId,
-                name = "ONNX Expectimax (2-ply)",
-                description = s"2-ply expectimax scored by an externally-trained LightGBM model (${cfg.modelPath})",
-                difficulty = opponentInfo.difficulty,
-                isExperimental = true
-              ),
-              algorithm
-            )
+          val registry  = BotRegistry.builtIns.withCustomBot(
+            BotInfo(
+              id = botId,
+              name = "ONNX Expectimax (2-ply)",
+              description = s"2-ply expectimax scored by an externally-trained LightGBM model (${cfg.modelPath})",
+              difficulty = opponentInfo.difficulty,
+              isExperimental = true
+            ),
+            algorithm
           )
-          botNeedsOwnClose = book.isDefined
 
           val rescoreNote = rootRescore.fold("")(r => s", rootRescore=${r.modelPath} (weight=${r.weight})")
           val preRankNote = if cfg.preRankWithModel then ", preRank=model" else ""
@@ -129,11 +120,10 @@ object OnnxExpectimaxArenaRunner:
             cfg.games,
             BotMatchRunner.StartFen,
             seed = cfg.seed,
-            jsonPath = cfg.jsonPath
+            jsonPath = cfg.jsonPath,
+            registry = registry
           )
-        finally
-          registration.foreach(_.close())
-          if botNeedsOwnClose then bot.close()
+        }
       }
     }
     ArenaOptions.runCommand(command, args)
