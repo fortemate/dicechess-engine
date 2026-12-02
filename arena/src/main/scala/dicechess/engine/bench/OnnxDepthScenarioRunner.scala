@@ -67,33 +67,35 @@ object OnnxDepthScenarioRunner:
       ArenaDifficulty,
       s"deterministic scenario evaluator for Expectimax Depth 3 over $modelPath"
     )
-    val (baselineInfo, baselineBot) = OnnxArenaBot.build(
-      BaselineId,
-      OnnxArenaBot.ModelSpec(modelPath, featureSet),
-      SearchKind.Expectimax,
-      baselineConfig,
-      ArenaDifficulty,
-      s"deterministic scenario evaluator for Expectimax Depth 2 over $modelPath"
-    )
-    val registry = BotRegistry.builtIns
-      .withCustomBot(candidateInfo, candidateBot)
-      .withCustomBot(baselineInfo, baselineBot)
     try
-      val report = SearchEvaluation
-        .run(fixtures, BaselineId, CandidateId, registry)
-        .fold(error => sys.error(error), identity)
+      val (baselineInfo, baselineBot) = OnnxArenaBot.build(
+        BaselineId,
+        OnnxArenaBot.ModelSpec(modelPath, featureSet),
+        SearchKind.Expectimax,
+        baselineConfig,
+        ArenaDifficulty,
+        s"deterministic scenario evaluator for Expectimax Depth 2 over $modelPath"
+      )
+      try
+        val registry = BotRegistry.builtIns
+          .withCustomBot(candidateInfo, candidateBot)
+          .withCustomBot(baselineInfo, baselineBot)
+        val report = SearchEvaluation
+          .run(fixtures, BaselineId, CandidateId, registry)
+          .fold(error => sys.error(error), identity)
 
-      SearchEvaluation.printHuman(report)
+        SearchEvaluation.printHuman(report)
 
-      jsonPath.foreach { path =>
-        val json = toJson(report, modelPath, featureSet, candidateLimit)
-        BotMatchRunner.writeJsonReport(path, json)
-      }
+        jsonPath.foreach { path =>
+          val json = toJson(report, modelPath, featureSet, candidateLimit)
+          BotMatchRunner.writeJsonReport(path, json)
+        }
+      finally
+        baselineBot match
+          case c: AutoCloseable => c.close()
+          case _                => ()
     finally
       candidateBot match
-        case c: AutoCloseable => c.close()
-        case _                => ()
-      baselineBot match
         case c: AutoCloseable => c.close()
         case _                => ()
 

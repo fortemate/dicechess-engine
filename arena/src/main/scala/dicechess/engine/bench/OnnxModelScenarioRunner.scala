@@ -92,45 +92,47 @@ object OnnxModelScenarioRunner:
         tt = table
       )
     )
-    val (defenderInfo, defenderBot) = OnnxArenaBot.build(
-      id = DefenderId,
-      model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
-      searchKind = SearchKind.Expectimax,
-      config = searchConfig,
-      difficulty = ArenaDifficulty,
-      description = s"deterministic model scenario defender over $defenderModel",
-      options = OnnxSearchOptions(
-        rootRescore = rootRescore,
-        preRankWithModel = preRankWithModel,
-        tt = table
-      )
-    )
-    val registry = BotRegistry.builtIns
-      .withCustomBot(challengerInfo, challengerBot)
-      .withCustomBot(defenderInfo, defenderBot)
     try
-      val report = SearchEvaluation
-        .run(fixtures, DefenderId, ChallengerId, registry)
-        .fold(error => sys.error(error), identity)
-
-      SearchEvaluation.printHuman(report)
-      jsonPath.foreach { path =>
-        val json = toJson(
-          report,
-          config,
-          challengerSha256,
-          defenderSha256,
-          rootRescoreModelSha256,
-          activeRescoreFeatures,
-          activeRescoreWeight
+      val (defenderInfo, defenderBot) = OnnxArenaBot.build(
+        id = DefenderId,
+        model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
+        searchKind = SearchKind.Expectimax,
+        config = searchConfig,
+        difficulty = ArenaDifficulty,
+        description = s"deterministic model scenario defender over $defenderModel",
+        options = OnnxSearchOptions(
+          rootRescore = rootRescore,
+          preRankWithModel = preRankWithModel,
+          tt = table
         )
-        BotMatchRunner.writeJsonReport(path, json)
-      }
+      )
+      try
+        val registry = BotRegistry.builtIns
+          .withCustomBot(challengerInfo, challengerBot)
+          .withCustomBot(defenderInfo, defenderBot)
+        val report = SearchEvaluation
+          .run(fixtures, DefenderId, ChallengerId, registry)
+          .fold(error => sys.error(error), identity)
+
+        SearchEvaluation.printHuman(report)
+        jsonPath.foreach { path =>
+          val json = toJson(
+            report,
+            config,
+            challengerSha256,
+            defenderSha256,
+            rootRescoreModelSha256,
+            activeRescoreFeatures,
+            activeRescoreWeight
+          )
+          BotMatchRunner.writeJsonReport(path, json)
+        }
+      finally
+        defenderBot match
+          case c: AutoCloseable => c.close()
+          case _                => ()
     finally
       challengerBot match
-        case c: AutoCloseable => c.close()
-        case _                => ()
-      defenderBot match
         case c: AutoCloseable => c.close()
         case _                => ()
 

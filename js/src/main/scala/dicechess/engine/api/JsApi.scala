@@ -665,8 +665,10 @@ object JsApi:
 
   /** Resolves the search algorithm from the options object.
     *
-    * Resolves from built-in bots first; falls back to the deprecated mutable registry for backward compatibility with
-    * runtime-registered bots. If neither contains the algorithm, falls back to the default algorithm.
+    * Uses the merged mutable registry (built-ins plus any runtime-registered overrides) for the duration of the
+    * backward-compatibility window, so that successful registrations — including overrides of built-in IDs — remain
+    * effective for [[getBestMove]] and the strategy methods. Falls back to the default algorithm when the id is
+    * unknown.
     */
   /** @nowarn
     *   "cat=deprecation"
@@ -681,10 +683,7 @@ object JsApi:
         else None
       }
       .getOrElse("greedy")
-    BotRegistry.builtIns
-      .getAlgorithm(algoName)
-      .orElse(BotRegistry.getAlgorithm(algoName))
-      .getOrElse(BotRegistry.defaultAlgorithm)
+    BotRegistry.getAlgorithm(algoName).getOrElse(BotRegistry.defaultAlgorithm)
 
 /** A JavaScript object exposes its methods to consumers on both the JS and Wasm backends. */
 @JSExportTopLevel("DiceChess")

@@ -151,74 +151,76 @@ object OnnxModelDuelRunner:
         tt = table
       )
     )
-    val (defenderInfo, defenderBot) = OnnxArenaBot.build(
-      id = DefenderId,
-      model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
-      searchKind = searchKind,
-      config = configObj,
-      difficulty = ArenaDifficulty,
-      description = s"clock-aware model duel over $defenderModel",
-      options = OnnxSearchOptions(
-        statsSink = sink("defender"),
-        rootRescore = rootRescore,
-        preRankWithModel = preRankWithModel,
-        tt = table
-      )
-    )
-    val registry = BotRegistry.builtIns
-      .withCustomBot(challengerInfo, challengerBot)
-      .withCustomBot(defenderInfo, defenderBot)
     try
-      val results = controls.map { tc =>
-        currentPreset = tc.toString
-        BotMatchRunner.runTimedMatch(
-          ChallengerId,
-          DefenderId,
-          TimedMatchSetup(
-            games,
-            tc,
-            seed = seed,
-            sprtConfig = sprtConfig,
-            botTimeManager = TimeManager(challengerPolicy),
-            baselineTimeManager = TimeManager(defenderPolicy)
-          ),
-          registry
+      val (defenderInfo, defenderBot) = OnnxArenaBot.build(
+        id = DefenderId,
+        model = OnnxArenaBot.ModelSpec(defenderModel, defenderFeatures),
+        searchKind = searchKind,
+        config = configObj,
+        difficulty = ArenaDifficulty,
+        description = s"clock-aware model duel over $defenderModel",
+        options = OnnxSearchOptions(
+          statsSink = sink("defender"),
+          rootRescore = rootRescore,
+          preRankWithModel = preRankWithModel,
+          tt = table
         )
-      }
-      BotMatchRunner.printTimedSummary(ChallengerId, DefenderId, results)
-      jsonPath.foreach { path =>
-        BotMatchRunner.writeJsonReport(
-          path,
-          BotMatchRunner.timedReportJson(
+      )
+      try
+        val registry = BotRegistry.builtIns
+          .withCustomBot(challengerInfo, challengerBot)
+          .withCustomBot(defenderInfo, defenderBot)
+        val results = controls.map { tc =>
+          currentPreset = tc.toString
+          BotMatchRunner.runTimedMatch(
             ChallengerId,
             DefenderId,
-            games,
-            seed,
-            results,
-            Map(
-              "search"                -> searchKind.id,
-              "candidateLimit"        -> width,
-              "challengerModel"       -> challengerModel,
-              "challengerFeatures"    -> challengerFeatures,
-              "challengerTimePolicy"  -> challengerPolicy.id,
-              "defenderModel"         -> defenderModel,
-              "defenderFeatures"      -> defenderFeatures,
-              "defenderTimePolicy"    -> defenderPolicy.id,
-              "rootRescoreModel"      -> rescoreModel.getOrElse("disabled"),
-              "rootRescoreFeatures"   -> rescoreModel.fold("n/a")(_ => activeRescoreFeatures),
-              "rootRescoreWeight"     -> rescoreModel.fold("n/a")(_ => activeRescoreWeight.toString),
-              "preRankWithModel"      -> preRankWithModel.toString,
-              "transpositionCapacity" -> ttCapacity.fold("disabled")(_.toString),
-              "statsOut"              -> statsPath.getOrElse("disabled")
+            TimedMatchSetup(
+              games,
+              tc,
+              seed = seed,
+              sprtConfig = sprtConfig,
+              botTimeManager = TimeManager(challengerPolicy),
+              baselineTimeManager = TimeManager(defenderPolicy)
+            ),
+            registry
+          )
+        }
+        BotMatchRunner.printTimedSummary(ChallengerId, DefenderId, results)
+        jsonPath.foreach { path =>
+          BotMatchRunner.writeJsonReport(
+            path,
+            BotMatchRunner.timedReportJson(
+              ChallengerId,
+              DefenderId,
+              games,
+              seed,
+              results,
+              Map(
+                "search"                -> searchKind.id,
+                "candidateLimit"        -> width,
+                "challengerModel"       -> challengerModel,
+                "challengerFeatures"    -> challengerFeatures,
+                "challengerTimePolicy"  -> challengerPolicy.id,
+                "defenderModel"         -> defenderModel,
+                "defenderFeatures"      -> defenderFeatures,
+                "defenderTimePolicy"    -> defenderPolicy.id,
+                "rootRescoreModel"      -> rescoreModel.getOrElse("disabled"),
+                "rootRescoreFeatures"   -> rescoreModel.fold("n/a")(_ => activeRescoreFeatures),
+                "rootRescoreWeight"     -> rescoreModel.fold("n/a")(_ => activeRescoreWeight.toString),
+                "preRankWithModel"      -> preRankWithModel.toString,
+                "transpositionCapacity" -> ttCapacity.fold("disabled")(_.toString),
+                "statsOut"              -> statsPath.getOrElse("disabled")
+              )
             )
           )
-        )
-      }
+        }
+      finally
+        defenderBot match
+          case c: AutoCloseable => c.close()
+          case _                => ()
     finally
       challengerBot match
-        case c: AutoCloseable => c.close()
-        case _                => ()
-      defenderBot match
         case c: AutoCloseable => c.close()
         case _                => ()
       statsWriter.foreach { writer =>

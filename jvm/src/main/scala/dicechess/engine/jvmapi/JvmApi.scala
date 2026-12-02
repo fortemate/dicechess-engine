@@ -365,10 +365,12 @@ object JvmApi:
   ): Option[BotRegistry] =
     if candidateLimit <= 0 || kingThreatCp < 0 || kingDangerCp < 0 then None
     else if !hangingWeight.isFinite || hangingWeight < 0 then None
-    else if registry.containsBot(newBotId) then None
     else
+      // Validate identities before any registry access: `containsBot` calls `id.toLowerCase`, which would throw on a
+      // null id before this null-safe check could run.
       val valid = Option(newBotId).exists(_.trim.nonEmpty) && Option(newBotName).exists(_.trim.nonEmpty)
       if !valid then None
+      else if registry.containsBot(newBotId) then None
       else
         val profile = TacticianConfig(candidateLimit, kingThreatCp, kingDangerCp, hangingWeight)
         val info    = BotInfo(newBotId, newBotName, "Experimental roll-aware tactical search.", 7, true)
