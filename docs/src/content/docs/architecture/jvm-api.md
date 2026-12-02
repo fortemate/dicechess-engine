@@ -377,7 +377,8 @@ if (chosen.isPresent()) {
     JvmApi.ScoredTurn turn = chosen.get();
     List<String> uci = turn.uci();
     int score = turn.score();
-    GameState next = JvmApi.endTurn(turn.finalState());
+    GameState finalState = turn.finalState();
+    GameState next = JvmApi.isGameOver(finalState) ? finalState : JvmApi.endTurn(finalState);
 }
 ```
 

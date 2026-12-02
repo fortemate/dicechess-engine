@@ -72,7 +72,7 @@ cd dicechess-engine
 
 # Install toolchain and register git hooks
 mise install
-mise run setup
+mise run hook:install
 
 # Run full test suite and quality gates
 mise run check
@@ -84,6 +84,9 @@ mise run bench:wasm     # WebAssembly (Scala.js / WasmGC) on Node.js
 mise run bench:all      # Cross-platform JS vs Wasm vs JVM comparison
 ```
 
+For optional developer utilities (`universal-ctags` and `tree`), use
+`mise run setup:tools` with Homebrew on macOS or Linux, or with WinGet on Windows.
+You can also install those utilities with your system package manager.
 
 ---
 
@@ -114,8 +117,11 @@ const playable = DiceChess.getPlayableDice(dfen, ['e2e4']); // "N": the knight d
 
 // Play the turn one micro-move at a time (each result keeps the unspent dice), then close it
 const afterPawn = DiceChess.applyMove(dfen, 'e2', 'e4'); // knight die left
+if (afterPawn === undefined) throw new Error('Could not apply e2e4');
 const afterKnight = DiceChess.applyMove(afterPawn, 'g1', 'f3'); // a leaf of the tree: the turn is complete
+if (afterKnight === undefined) throw new Error('Could not apply g1f3');
 const nextTurn = DiceChess.endTurn(afterKnight);
+if (nextTurn === undefined) throw new Error('Could not end the turn');
 
 // Chess960 castling names the king and participating rook, here f1 and g1.
 const chess960 = '6k1/8/8/8/8/8/P7/5KR1 w K - 0 1 KRP';

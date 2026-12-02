@@ -45,7 +45,7 @@ In the engine, this translates to filling the three dice slots of the `GameFlags
 ## 2. Generate and Filter Legal Turns
 
 With the dice rolled, the engine calculates all pseudo-legal moves for the pieces matching the dice outcomes.
-Crucially, the engine then applies the **Maximum Micro-moves Rule** (see [Maximum Micro-moves Rule Algorithm](./move-generation/05-maximum-micromoves)).
+Crucially, the engine then applies the **Maximum Micro-moves Rule** (see [Maximum Micro-moves Rule Algorithm](/dicechess-engine/architecture/move-generation/05-maximum-micromoves/)).
 
 Any path that does not consume the maximum possible number of dice (or capture the King) is filtered out. Whether a micro-move is legal therefore depends on the whole turn, and the JavaScript API answers at two levels:
 
