@@ -52,7 +52,7 @@ A game state represented by a standard **DFEN** string carries the current board
 **DFEN alone is insufficient to validate subsequent micro-moves in isolation:**
 * Re-evaluating legality afresh on an intermediate position (re-rooting) resets the calculation of $L^*$ to only what is achievable from that intermediate position.
 * If a first micro-move $m_1$ was admitted *only* because a continuation captures the opponent's King (for instance, a 2-move sequence where a 3-move quiet turn was also possible), re-evaluating the position after $m_1$ in isolation would falsely admit quiet continuation moves that end the turn after 2 moves without capturing the King.
-* To enforce full-turn legality, clients and search algorithms do not validate moves step-by-step from DFEN. Instead, the engine generates full turn sequences ([`TurnGenerator`](../turn-lifecycle#2-generate-and-filter-legal-turns)) and exposes them as a prefix tree of legal turns via `getLegalTurnTree(dfen)`. A client traverses this tree rather than calling single-move filtering after every micro-move. See [The Turn Lifecycle](../turn-lifecycle) for full details.
+* To enforce full-turn legality, the engine generates complete turn sequences with [`TurnGenerator`](/dicechess-engine/architecture/turn-lifecycle/#2-generate-and-filter-legal-turns) and exposes them as a prefix tree via `getLegalTurnTree(dfen)`. The client follows that tree through each micro-move. See [The Turn Lifecycle](/dicechess-engine/architecture/turn-lifecycle/) for full details.
 :::
 
 ---
@@ -359,4 +359,4 @@ function filterMaximalMoves(state: GameState, dice: List[Int]): List[Move] = {
 For complete turn execution and multi-step validation:
 * **Search and Validation:** The engine uses [`TurnGenerator.generateAllLegalTurnPaths`](https://github.com/fortemate/dicechess-engine/blob/main/shared-rules/src/main/scala/dicechess/engine/search/TurnGenerator.scala) to exhaustively construct and filter complete legal paths over the whole turn.
 * **Client UI & APIs:** The JavaScript API provides `getLegalTurnTree(dfen)`, returning the legal moves as a prefix tree. Clients walk down this tree as moves are executed, preventing illegal premature terminations.
-* For more information on how turns progress from roll to completion, see [The Turn Lifecycle](../turn-lifecycle).
+* For more information on how turns progress from roll to completion, see [The Turn Lifecycle](/dicechess-engine/architecture/turn-lifecycle/).

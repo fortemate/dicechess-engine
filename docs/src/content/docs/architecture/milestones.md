@@ -19,7 +19,7 @@ Historical milestone names are planning labels, not the current package version.
 | Rules | Bitboard move generation, dice pools, complete legal turns, king capture, castling, promotion and en passant | [Turn lifecycle](/dicechess-engine/architecture/turn-lifecycle/) |
 | State | DFEN, board symmetry, canonicalization and Zobrist hashing | [DFEN](/dicechess-engine/architecture/dice-chess-fen/), [symmetry](/dicechess-engine/architecture/board-symmetry/) |
 | Portable APIs | JVM artifacts, Java/Kotlin facade, JavaScript and WasmGC packages | [Integration guide](/dicechess-engine/guides/integrations/) |
-| Bots and evaluation | Six built-in bots, exact king-capture probability, Monte-Carlo equity, opening-book support and time management | [Search and bots](/dicechess-engine/architecture/search/01-primitive-search/) |
+| Bots and evaluation | Seven built-in bots, exact king-capture probability, Monte-Carlo equity, opening-book support and time management | [Search and bots](/dicechess-engine/architecture/search/01-primitive-search/) |
 | Configurable search | Two- or three-ply expectimax, Star1/Star2 pruning, transposition caching and batched leaf evaluation | [Expectimax](/dicechess-engine/architecture/search/06-expectimax-search/) |
 | JVM model integration | ONNX-backed search and manifest/graph validation through the model serving contract | [Model contract](/dicechess-engine/architecture/search/10-model-contract/) |
 | Validation | Shared JVM/JS/Wasm rule tests, generated visual fixtures, scenario evaluation, arenas and benchmarks | [Testing](/dicechess-engine/architecture/testing/) |
