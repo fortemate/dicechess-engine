@@ -105,6 +105,20 @@ class JvmApiSpec extends FunSuite:
     intercept[IllegalArgumentException](JvmApi.bestTurn(state, "no-such-bot"))
   }
 
+  test("bot ids remain case-insensitive under the Turkish default locale") {
+    val originalLocale = ju.Locale.getDefault
+    try
+      ju.Locale.setDefault(ju.Locale.forLanguageTag("tr-TR"))
+      val registry = JvmApi.withTacticianBot(2, 3, 7, 0.0, "MIXED", "Tactician").get
+      val state    = JvmApi.withDice(JvmApi.parseDfen(StartDfen), dice(1))
+
+      assert(JvmApi.bestTurn(state, "mixed", registry).isPresent)
+      assert(JvmApi.withTacticianBot(2, 3, 7, 0.0, "mixed", "Duplicate", registry).isEmpty)
+      assert(registry.withoutBot("mixed").getBot("MIXED").isEmpty)
+      assert(registry.getBot("mixed").isDefined)
+    finally ju.Locale.setDefault(originalLocale)
+  }
+
   test("the seeded self-play game is reproducible") {
     // Both sides choose through legalTurns from one seeded source, so the same seed must land on the same
     // final position. It would not if the game were driven by a built-in bot: those break ties with an

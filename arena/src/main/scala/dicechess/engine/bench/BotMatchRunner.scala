@@ -47,7 +47,7 @@ object BotMatchRunner:
       startFen: String,
       seed: Long = 42L,
       jsonPath: Option[String] = None,
-      registry: BotRegistry = BotRegistry.builtIns
+      registry: BotRegistry = BotRegistry.legacySnapshot
   ): Unit =
     if gamesPerColor <= 0 then sys.error(s"Invalid gamesPerColor '$gamesPerColor'. Must be greater than 0.")
     if WebhookBot.isWebhookId(baseBotId) || opponentBotId.exists(WebhookBot.isWebhookId) then
@@ -430,7 +430,7 @@ object BotMatchRunner:
       botUnderTestId: String,
       baselineId: String,
       setup: TimedMatchSetup,
-      registry: BotRegistry = BotRegistry.builtIns
+      registry: BotRegistry = BotRegistry.legacySnapshot
   ): TimedMatchResult =
     runTimedMatch(resolveOpponent(botUnderTestId, registry), resolveOpponent(baselineId, registry), setup)
 

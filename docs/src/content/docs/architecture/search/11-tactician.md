@@ -48,11 +48,13 @@ to derive a registry. It returns `None` for a missing profile, blank identity or
 occupied id. Pass the derived registry to bot listing and search calls.
 
 Java callers can use
-[`JvmApi.withTacticianBot`](/dicechess-engine/architecture/jvm-api/#withtacticianbot).
+[`JvmApi.withTacticianBot`](/dicechess-engine/architecture/jvm-api/#withtacticianbot),
+which returns an `Optional<BotRegistry>`.
 JavaScript and WebAssembly callers can use
-[`DiceChess.withTacticianBot`](/dicechess-engine/architecture/javascript-api/#withtacticianbot).
-These facade methods return a boolean and retain successful registrations for
-the process lifetime. Existing bots and the default algorithm are preserved.
+[`DiceChess.withTacticianBot`](/dicechess-engine/architecture/javascript-api/#withtacticianbot),
+which returns a `BotRegistry` or `undefined`. Keep the derived registry and pass it
+to subsequent bot listing and search calls. Calls that omit the registry use
+the process-wide compatibility registry.
 
 ## Work and timing
 

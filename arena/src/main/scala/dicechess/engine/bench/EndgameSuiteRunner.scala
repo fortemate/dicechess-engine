@@ -63,6 +63,8 @@ final case class CategorySummary(
   */
 object EndgameSuiteRunner:
 
+  final case class SuiteSelection(path: Option[String] = None, category: Option[String] = None)
+
   def main(args: Array[String]): Unit =
     ArenaOptions.runCommand(command, args)
 
@@ -101,10 +103,28 @@ object EndgameSuiteRunner:
       seed: Long = 42L,
       suitePath: Option[String] = None,
       categoryFilter: Option[String] = None,
-      jsonPath: Option[String] = None,
-      registry: BotRegistry = BotRegistry.builtIns
+      jsonPath: Option[String] = None
   ): List[PositionMatchSummary] =
-    val suite = EndgameBenchmarkCatalog.load(suitePath).fold(err => sys.error(err), identity)
+    runSuite(
+      candidateBotId,
+      baselineBotId,
+      gamesPerColor,
+      seed,
+      SuiteSelection(suitePath, categoryFilter),
+      jsonPath,
+      BotRegistry.legacySnapshot
+    )
+
+  def runSuite(
+      candidateBotId: String,
+      baselineBotId: String,
+      gamesPerColor: Int,
+      seed: Long,
+      selection: SuiteSelection,
+      jsonPath: Option[String],
+      registry: BotRegistry
+  ): List[PositionMatchSummary] =
+    val suite = EndgameBenchmarkCatalog.load(selection.path).fold(err => sys.error(err), identity)
 
     val candidate = registry
       .getBot(candidateBotId)
@@ -115,7 +135,7 @@ object EndgameSuiteRunner:
     val candidateInfo = candidate.info
     val baselineInfo  = baseline.info
 
-    val positions = categoryFilter match
+    val positions = selection.category match
       case Some(cat) =>
         val filtered = suite.positions.filter(_.category.equalsIgnoreCase(cat))
         if filtered.isEmpty then sys.error(s"No positions matched category filter '$cat'")
@@ -129,7 +149,7 @@ object EndgameSuiteRunner:
     println(s"Games/Position: ${gamesPerColor * 2} ($gamesPerColor per color)")
     println(s"Random Seed   : $seed")
     println(s"Suite ID      : ${suite.id} (${positions.size} positions)")
-    categoryFilter.foreach(cat => println(s"Category Filter: $cat"))
+    selection.category.foreach(cat => println(s"Category Filter: $cat"))
     println("=" * 95)
 
     val summaries = for pos <- positions yield

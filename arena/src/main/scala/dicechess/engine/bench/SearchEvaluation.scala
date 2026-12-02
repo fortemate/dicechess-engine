@@ -332,7 +332,7 @@ private[bench] object SearchEvaluation:
       fixtures: SearchFixtureSet,
       baselineId: String,
       candidateId: String,
-      registry: BotRegistry = BotRegistry.builtIns
+      registry: BotRegistry = BotRegistry.legacySnapshot
   ): Either[String, SearchEvaluationReport] =
     for
       baseline  <- registry.getBot(baselineId).toRight(s"Unknown baseline bot '$baselineId'")

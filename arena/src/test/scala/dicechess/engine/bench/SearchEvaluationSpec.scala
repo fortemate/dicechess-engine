@@ -2,10 +2,12 @@
 package dicechess.engine.bench
 
 import java.nio.file.Files
+import scala.annotation.nowarn
+import scala.util.Using
 
 import dicechess.engine.domain.{FenParser, GameState, Move, Square}
 import dicechess.engine.json.Json
-import dicechess.engine.search.{ScoredSequence, SearchAlgorithm, SearchScoring}
+import dicechess.engine.search.{BotInfo, BotRegistry, GreedySearch, ScoredSequence, SearchAlgorithm, SearchScoring}
 import munit.FunSuite
 
 class SearchEvaluationSpec extends FunSuite:
@@ -170,6 +172,20 @@ class SearchEvaluationSpec extends FunSuite:
     assertEquals(first.summary.runs, fixtures.scenarios.size * fixtures.seeds.size)
     assertEquals(first.summary.sameDecisions, first.summary.runs)
     assertEquals(first.summary.baselineExpectationHits, first.summary.candidateExpectationHits)
+
+  test("search evaluation uses legacy registrations by default and respects an explicit registry"):
+    val fixtures     = SearchFixtureCatalog.parse(catalog()).fold(error => fail(error), identity)
+    val info         = BotInfo("legacy-evaluation-bot", "Legacy Bot", "#555", 4, true)
+    val scoped       = BotRegistry.builtIns.withCustomBot(info.copy(name = "Scoped Bot"), GreedySearch)
+    val registration = BotRegistry.registerCustomBot(info, GreedySearch): @nowarn("cat=deprecation")
+
+    Using.resource(registration) { _ =>
+      val legacy = SearchEvaluation.run(fixtures, "greedy", info.id).fold(error => fail(error), identity)
+      val local  = SearchEvaluation.run(fixtures, "greedy", info.id, scoped).fold(error => fail(error), identity)
+
+      assertEquals(legacy.candidate.name, "Legacy Bot")
+      assertEquals(local.candidate.name, "Scoped Bot")
+    }
 
   test("the report JSON preserves experiment identity and per-scenario decisions"):
     val fixtures = SearchFixtureCatalog.load(None).fold(error => fail(error), identity)

@@ -28,14 +28,14 @@ final case class BotRegistry private (private val entries: Map[String, BotRegist
 
   /** Adds or replaces a bot by its case-insensitive id. */
   def withCustomBot(info: BotInfo, algorithm: SearchAlgorithm): BotRegistry =
-    copy(entries = entries.updated(key(info.id), Entry(info, algorithm)))
+    copy(entries = entries.updated(normalizeBotId(info.id), Entry(info, algorithm)))
 
   /** Returns a registry without the given bot. The algorithm is left open for other snapshots that may use it. */
   def withoutBot(id: String): BotRegistry =
-    Option(id).fold(this)(value => copy(entries = entries.removed(key(value))))
+    Option(id).fold(this)(value => copy(entries = entries.removed(normalizeBotId(value))))
 
   def getBot(id: String): Option[Entry] =
-    Option(id).flatMap(value => entries.get(key(value)))
+    Option(id).flatMap(value => entries.get(normalizeBotId(value)))
 
   def getAlgorithm(id: String): Option[SearchAlgorithm] = getBot(id).map(_.algorithm)
 
@@ -125,8 +125,6 @@ object BotRegistry:
     )
   )
 
-  private def key(id: String): String = id.toLowerCase
-
   /** The historical fallback for the JavaScript facade. */
   def defaultAlgorithm: SearchAlgorithm = GreedySearch
 
@@ -174,7 +172,7 @@ object BotRegistry:
     */
   @deprecated("Use a BotRegistry instance's withCustomBot instead.", "0.19.1")
   def registerCustomBot(info: BotInfo, algorithm: SearchAlgorithm): Registration = synchronized {
-    val id    = key(info.id)
+    val id    = normalizeBotId(info.id)
     val token = new Object
     legacyRegistry = legacyRegistry.withCustomBot(info, algorithm)
     registrationTokens = registrationTokens.updated(id, token)
