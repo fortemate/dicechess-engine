@@ -31,7 +31,10 @@ final class TacticianSearch(
     val config: TacticianConfig,
     statsSink: TacticianStats => Unit = _ => ()
 ) extends SearchAlgorithm:
-  private case class Candidate(moves: List[Move], after: GameState, cheap: Int)
+  private case class Candidate(moves: List[Move], after: GameState, cheap: Int, order: Int):
+    val rank: (Int, Int, Int) = (-cheap, moves.size, order)
+
+  private val candidateOrdering: Ordering[Candidate] = Ordering.by(_.rank)
 
   override def findBestMove(state: GameState): Option[ScoredSequence] = findBestMove(state, new Random())
 
@@ -49,17 +52,21 @@ final class TacticianSearch(
         Some(ScoredSequence(shortest(random.nextInt(shortest.size)), SearchScoring.TerminalWinScore))
       else select(state, paths, random)
 
-  private def distinctCandidates(
-      state: GameState,
-      paths: List[List[Move]]
-  ): mutable.LinkedHashMap[GameState, Candidate] =
-    val distinct = mutable.LinkedHashMap.empty[GameState, Candidate]
+  private def shortlist(state: GameState, paths: List[List[Move]]): (Int, Seq[Candidate]) =
+    val distinct = mutable.HashSet.empty[GameState]
+    // Keep the worst retained candidate at the head so replacements do not require sorting all states.
+    val retained = mutable.PriorityQueue.empty[Candidate](using candidateOrdering)
     paths.foreach { path =>
       val after = path.foldLeft(state)((s, move) => s.makeMove(move)).endTurn()
-      if !distinct.contains(after) then
-        distinct(after) = Candidate(path, after, Evaluator.evaluateAggressive(after, state.activeColor))
+      if distinct.add(after) then
+        val candidate = Candidate(path, after, Evaluator.evaluateAggressive(after, state.activeColor), distinct.size)
+        if retained.size < config.candidateLimit then retained.enqueue(candidate)
+        else if candidateOrdering.lt(candidate, retained.head) then
+          retained.dequeue()
+          retained.enqueue(candidate)
     }
-    distinct
+    // Restore the previous best-to-worst order for seeded ties during tactical rescoring.
+    (distinct.size, retained.dequeueAll.reverse)
 
   private def hangingBalance(after: GameState, perspective: Color): Double =
     if config.hangingWeight == 0.0 then 0.0
@@ -68,10 +75,9 @@ final class TacticianSearch(
         (PieceSafety.hangingMaterial(after, perspective.opponent) - PieceSafety.hangingMaterial(after, perspective))
 
   private def select(state: GameState, paths: List[List[Move]], random: Random): Option[ScoredSequence] =
-    val distinct    = distinctCandidates(state, paths)
-    val shortlisted = distinct.values.toList.sortBy(c => (-c.cheap, c.moves.size)).take(config.candidateLimit)
-    var queries     = 0
-    val rescored    = shortlisted.map { candidate =>
+    val (distinctStates, shortlisted) = shortlist(state, paths)
+    var queries                       = 0
+    val rescored                      = shortlisted.map { candidate =>
       val after                           = candidate.after
       val perspective                     = state.activeColor
       def threat(attacker: Color): Double =
@@ -93,5 +99,5 @@ final class TacticianSearch(
     }
     val best    = rescored.map(_.score).max
     val optimal = rescored.filter(_.score == best)
-    statsSink(TacticianStats(paths.size, distinct.size, shortlisted.size, queries))
+    statsSink(TacticianStats(paths.size, distinctStates, shortlisted.size, queries))
     Some(optimal(random.nextInt(optimal.size)))
