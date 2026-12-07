@@ -53,6 +53,28 @@ class TacticianSearchSuite extends FunSuite:
     assertEquals(stats.threatQueries, 0)
   }
 
+  test("shortlist limits retain the stable full-sort ordering for seeded ties") {
+    val state  = parse(FenParser.InitialPosition).withDicePool(List(1, 1, 2))
+    val color  = state.activeColor
+    val ranked = TurnGenerator
+      .generateAllLegalTurnPaths(state)
+      .map(path => (path, path.foldLeft(state)((s, move) => s.makeMove(move)).endTurn()))
+      .distinctBy(_._2)
+      .map { (path, after) =>
+        (path, after, Evaluator.evaluateAggressive(after, color))
+      }
+      .sortBy((path, _, cheap) => (-cheap, path.size))
+
+    for limit <- List(1, 3, ranked.size - 1, ranked.size + 1); seed <- 0 to 4 do
+      val search   = new TacticianSearch(TacticianConfig(limit, 0, 0, 0.0))
+      val rescored = ranked.take(limit).map { (path, after, cheap) =>
+        ScoredSequence(path, cheap - Evaluator.evaluateKingSafety(after, color))
+      }
+      val best = rescored.map(_.score).max
+      val tied = rescored.filter(_.score == best)
+      assertEquals(search.findBestMove(state, new Random(seed)), Some(tied(new Random(seed).nextInt(tied.size))))
+  }
+
   test("the returned score agrees with independent roll-by-roll capture probabilities") {
     val state    = parse("4k3/8/8/3n4/8/4K3/8/R7 w - - 0 1 R")
     val config   = TacticianConfig(100, 100, 1000, 1.0)
