@@ -213,7 +213,7 @@ Star1/Star2, Zobrist/TT, and the first configurable depth increase are implement
 
 ## See Also
 
-- [Primitive Bot Strategies (Levels 1–5)](/dicechess-engine/architecture/search/01-primitive-search/) — Single-turn heuristic bots
+- [Primitive Bot Strategies](/dicechess-engine/architecture/search/01-primitive-search/) — Single-turn heuristic bots
 - [ONNX Model Integration](/dicechess-engine/architecture/search/07-onnx-integration/) — `OnnxExpectimaxSearch` combining learned value models with Expectimax lookahead
 - [Time Management](/dicechess-engine/architecture/search/05-time-management/) — Per-turn time budgets and deadline checking
 - [Bounded Search Outcomes & Cooperative Cancellation](/dicechess-engine/architecture/search/15-search-outcomes-and-cancellation/) — `SearchOutcome`, `SearchControl` and `UtilityBounds`

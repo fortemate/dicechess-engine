@@ -1,11 +1,11 @@
 ---
-title: Single-Turn Bot Strategies (Levels 1-5)
-description: Detailed guide to the five primitive single-turn bot search algorithms and the Monte-Carlo bot implemented in the Dice Chess engine.
+title: Single-Turn Bot Strategies (Levels 1–6)
+description: Guide to the six built-in single-turn bots and the Monte-Carlo bot in the Dice Chess engine.
 sidebar:
   order: 1
 ---
 
-The engine's bot layer consists of five **single-turn (primitive) search algorithms** (Levels 1–5) and a non-primitive Monte-Carlo bot (Level 6). Unlike deep tree-search algorithms (like the upcoming Expectimax), the primitive bots do not search the opponent's reply tree. Instead, they solve a narrower tactical optimization problem:
+The built-in roster includes six **single-turn (primitive) search algorithms** (Levels 1–6) and a Monte-Carlo bot (Level 7). The primitive bots choose a turn from the legal sequences for the current roll.
 
 1. Enumerate every legal full-turn path for the rolled dice using `TurnGenerator.generateAllLegalTurnPaths`.
 2. Score each resulting position from the active player's perspective.
@@ -52,9 +52,19 @@ A critical property of Dice Chess is that these bots evaluate **full turn paths*
 
 ---
 
-### Level 2: Checkmate-Aware Bot (`CheckmateAwareSearch`)
-* **Difficulty:** 2
-* **Philosophy:** The first spark of tactical awareness. Cares *only* about the King (winning the game or surviving) and is completely blind to material values.
+### Level 2: Random King Capture (`RandomKingCaptureSearch`)
+
+Use the bot ID `random-king-capture`. It always takes the opposing king if the
+current roll allows the capture on the first micro-move. Otherwise, it chooses a
+legal turn path uniformly at random and can miss captures that require a
+preparatory micro-move.
+
+---
+
+<span id="level-2-checkmate-aware-bot-checkmateawaresearch"></span>
+
+### Level 3: Checkmate-Aware Bot (`CheckmateAwareSearch`)
+* **Difficulty:** 3
 * **Selection Logic:**
   1. **Immediate Win:** Looks for any turn path that captures the opponent's King (`TerminalWinScore`). If one exists, it is selected immediately.
   2. **King Safety:** If no win is available, it filters paths to those where its own King is **not attacked** at the end of the turn:
@@ -67,8 +77,10 @@ A critical property of Dice Chess is that these bots evaluate **full turn paths*
 
 ---
 
-### Level 3: Greedy Bot (`GreedySearch`)
-* **Difficulty:** 3
+<span id="level-3-greedy-bot-greedysearch"></span>
+
+### Level 4: Greedy Bot (`GreedySearch`)
+* **Difficulty:** 4
 * **Philosophy:** Highly aggressive but short-sighted materialist.
 * **Selection Logic:**
   - Evaluates all paths using **material balance** (`Evaluator.evaluateMaterial`).
@@ -79,8 +91,10 @@ A critical property of Dice Chess is that these bots evaluate **full turn paths*
 
 ---
 
-### Level 4: Cautious Greedy Bot (`GreedySearchV2`)
-* **Difficulty:** 4
+<span id="level-4-cautious-greedy-bot-greedysearchv2"></span>
+
+### Level 5: Cautious Greedy Bot (`GreedySearchV2`)
+* **Difficulty:** 5
 * **Philosophy:** Balances greed with self-preservation to avoid walking into immediate checkmates.
 * **Selection Logic:**
   - Evaluates paths using both **material balance** and **King safety** (`Evaluator.evaluate`).
@@ -92,8 +106,10 @@ A critical property of Dice Chess is that these bots evaluate **full turn paths*
 
 ---
 
-### Level 5: Aggressive Bot (`AggressiveSearch`)
-* **Difficulty:** 5
+<span id="level-5-aggressive-bot-aggressivesearch"></span>
+
+### Level 6: Aggressive Bot (`AggressiveSearch`)
+* **Difficulty:** 6
 * **Philosophy:** Relentlessly hunts the opponent's King, pushes pawns forward, and coordinates its pieces around the enemy King's ring.
 * **Selection Logic:**
   - Evaluates paths using a highly specialized attacking evaluation function (`Evaluator.evaluateAggressive`) that aggregates four distinct heuristics:
@@ -120,8 +136,10 @@ A critical property of Dice Chess is that these bots evaluate **full turn paths*
 
 ---
 
-### Level 6: Monte-Carlo Bot (`MonteCarloSearch`)
-* **Difficulty:** 6 (Beta)
+<span id="level-6-monte-carlo-bot-montecarlosearch"></span>
+
+### Level 7: Monte-Carlo Bot (`MonteCarloSearch`)
+* **Difficulty:** 7 (Beta)
 * **Philosophy:** The first **non-primitive** bot — instead of a one-ply heuristic, it estimates the full-game win probability of each candidate turn with Rao-Blackwellized Monte-Carlo rollouts.
 * **Selection Logic:**
   - For each legal turn, plays it and runs the [Monte-Carlo pre-roll equity estimator](/dicechess-engine/architecture/search/04-monte-carlo-equity/) on the resulting position, scoring the turn by the moving side's win probability (an immediate king capture short-circuits to the terminal win score).
@@ -133,13 +151,13 @@ A critical property of Dice Chess is that these bots evaluate **full turn paths*
 
 ## Comparison of Primitive Bot Strategies
 
-| Aspect | Level 1: Random | Level 2: Checkmate Aware | Level 3: Greedy | Level 4: Cautious Greedy | Level 5: Aggressive |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Material Aware** | No | No | Yes (Heuristic) | Yes (Heuristic) | Yes (Heuristic) |
-| **King Safety Aware** | No | Yes (Binary Filter) | No | Yes (Exposure Penalty) | Yes (Exposure Penalty) |
-| **Attacking Focus** | None | Direct King Capture | Loose captures | Loose captures | King hunt, Pawn Storm, Proximity |
-| **Evaluator Used** | None | Dummy `(_, _) => 0` | `evaluateMaterial` | `evaluate` | `evaluateAggressive` |
-| **Play Style** | Chaotic | Defensive & Evasive | Aggressive & Reckless | Balanced & Safe | Threatening & Pressuring |
+| Aspect | Random | Random King Capture | Checkmate Aware | Greedy | Cautious Greedy | Aggressive |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Material Aware** | No | No | No | Yes (Heuristic) | Yes (Heuristic) | Yes (Heuristic) |
+| **King Safety Aware** | No | No | Yes (Binary Filter) | No | Yes (Exposure Penalty) | Yes (Exposure Penalty) |
+| **Attacking Focus** | None | First micro-move king capture | King capture anywhere in the turn | Loose captures | Loose captures | King hunt, Pawn Storm, Proximity |
+| **Evaluator Used** | None | None | Dummy `(_, _) => 0` | `evaluateMaterial` | `evaluate` | `evaluateAggressive` |
+| **Play Style** | Chaotic | Random with immediate king captures | Defensive & Evasive | Aggressive & Reckless | Balanced & Safe | Threatening & Pressuring |
 
 ---
 
@@ -153,15 +171,15 @@ The empirical results from a simulation match are as follows:
 
 | Bot Strategy | Total Games | Wins (W/B) | Losses (W/B) | Draws (W/B) | Win Rate vs Greedy | Execution Time (1600 games) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Level 1: Random** | 1,600 | 47 (19/28) | 1,553 (781/772) | 0 (0/0) | **2.9%** | ~4.83s |
-| **Level 2: Checkmate Aware** | 1,600 | 661 (332/329) | 939 (468/471) | 0 (0/0) | **41.3%** | ~4.94s |
-| **Level 3: Greedy (Baseline)** | 1,600 | 783 (385/398) | 817 (415/402) | 0 (0/0) | **48.9%** | **~3.53s** |
-| **Level 4: Cautious Greedy** | 1,600 | 871 (428/443) | 729 (372/357) | 0 (0/0) | **54.4%** | ~3.93s |
-| **Level 5: Aggressive** | 1,600 | 978 (499/479) | 622 (301/321) | 0 (0/0) | **61.1%** | ~4.53s |
+| **Random** | 1,600 | 47 (19/28) | 1,553 (781/772) | 0 (0/0) | **2.9%** | ~4.83s |
+| **Checkmate Aware** | 1,600 | 661 (332/329) | 939 (468/471) | 0 (0/0) | **41.3%** | ~4.94s |
+| **Greedy (Baseline)** | 1,600 | 783 (385/398) | 817 (415/402) | 0 (0/0) | **48.9%** | **~3.53s** |
+| **Cautious Greedy** | 1,600 | 871 (428/443) | 729 (372/357) | 0 (0/0) | **54.4%** | ~3.93s |
+| **Aggressive** | 1,600 | 978 (499/479) | 622 (301/321) | 0 (0/0) | **61.1%** | ~4.53s |
 
 #### Key Insights from the Benchmarks:
 1. **Coordination Payoff:** The **Aggressive** bot reaches **61.1%**, proving the value of attacking heuristics (king proximity, pawn storm, king ring pressure).
-2. **Eager Enumeration Cost:** All five primitive bots finish their 1,600-game match in under 5 seconds, confirming that single-turn O(1) heuristics are viable for real-time play.
+2. **Eager Enumeration Cost:** Each of the five bots in this benchmark finished its 1,600-game match in under 5 seconds.
 
 ---
 
