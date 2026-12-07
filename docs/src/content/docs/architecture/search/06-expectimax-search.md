@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-The **`ExpectimaxSearch`** algorithm (`dicechess.engine.search.ExpectimaxSearch`) provides configurable two- or three-ply lookahead in the Dice Chess engine, moving beyond single-turn heuristic bots (Levels 1–5) to reason about future turns, opponent replies, and our recaptures.
+The **`ExpectimaxSearch`** algorithm (`dicechess.engine.search.ExpectimaxSearch`) provides configurable two- or three-ply lookahead in the Dice Chess engine, moving beyond single-turn bots (Levels 1–6) to reason about future turns, opponent replies, and our recaptures.
 
 Unlike Minimax which assumes deterministic turns, Expectimax is designed for games with **chance nodes** — in Dice Chess, the stochastic dice rolls that determine which moves the opponent can play.
 
@@ -191,7 +191,7 @@ falls back to the default Greedy algorithm.
 
 ## Comparison with Primitive Bots
 
-| Aspect | Primitive Bots (L1–5) | ExpectimaxSearch |
+| Aspect | Primitive Bots (L1–6) | ExpectimaxSearch |
 |---|---|---|
 | **Horizon** | 1 turn (1–3 micro-moves) | 2 or 3 plies (optionally including our next reply) |
 | **Opponent Modeling** | None (assumes random play or ignores opponent) | Minimax response (worst-case opponent reply) |
@@ -213,7 +213,7 @@ Star1/Star2, Zobrist/TT, and the first configurable depth increase are implement
 
 ## See Also
 
-- [Primitive Bot Strategies (Levels 1–5)](/dicechess-engine/architecture/search/01-primitive-search/) — Single-turn heuristic bots
+- [Primitive Bot Strategies](/dicechess-engine/architecture/search/01-primitive-search/) — Single-turn heuristic bots
 - [ONNX Model Integration](/dicechess-engine/architecture/search/07-onnx-integration/) — `OnnxExpectimaxSearch` combining learned value models with Expectimax lookahead
 - [Time Management](/dicechess-engine/architecture/search/05-time-management/) — Per-turn time budgets and deadline checking
 - [Bounded Search Outcomes & Cooperative Cancellation](/dicechess-engine/architecture/search/15-search-outcomes-and-cancellation/) — `SearchOutcome`, `SearchControl` and `UtilityBounds`
