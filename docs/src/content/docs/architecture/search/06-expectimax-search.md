@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-The **`ExpectimaxSearch`** algorithm (`dicechess.engine.search.ExpectimaxSearch`) provides configurable two- or three-ply lookahead in the Dice Chess engine, moving beyond single-turn heuristic bots (Levels 1–5) to reason about future turns, opponent replies, and our recaptures.
+The **`ExpectimaxSearch`** algorithm (`dicechess.engine.search.ExpectimaxSearch`) provides configurable two- or three-ply lookahead in the Dice Chess engine, moving beyond single-turn bots (Levels 1–6) to reason about future turns, opponent replies, and our recaptures.
 
 Unlike Minimax which assumes deterministic turns, Expectimax is designed for games with **chance nodes** — in Dice Chess, the stochastic dice rolls that determine which moves the opponent can play.
 
@@ -191,7 +191,7 @@ falls back to the default Greedy algorithm.
 
 ## Comparison with Primitive Bots
 
-| Aspect | Primitive Bots (L1–5) | ExpectimaxSearch |
+| Aspect | Primitive Bots (L1–6) | ExpectimaxSearch |
 |---|---|---|
 | **Horizon** | 1 turn (1–3 micro-moves) | 2 or 3 plies (optionally including our next reply) |
 | **Opponent Modeling** | None (assumes random play or ignores opponent) | Minimax response (worst-case opponent reply) |

@@ -8,8 +8,8 @@ sidebar:
 The built-in roster includes six **single-turn (primitive) search algorithms** (Levels 1–6) and a Monte-Carlo bot (Level 7). The primitive bots choose a turn from the legal sequences for the current roll.
 
 1. Enumerate every legal full-turn path for the rolled dice using `TurnGenerator.generateAllLegalTurnPaths`.
-2. Score each resulting position from the active player's perspective.
-3. Select either a random legal path or the optimal path according to a specialized heuristic.
+2. Select a path using the bot's rule. The random bots choose before scoring, while the other bots use features of the full turn to guide their choice.
+3. Return the selected path with its score from the active player's perspective.
 
 The strategies described on this page are implemented in `shared/src/main/scala/dicechess/engine/search/`.
 
@@ -21,24 +21,27 @@ profile, state deduplication and timing contract are documented separately.
 
 ## The Shared Evaluation Pipeline
 
-All single-turn bots share the same core execution pipeline:
+The single-turn bots share path generation and return a `ScoredSequence`. The selection rule determines when scoring occurs.
 
 ```mermaid
 graph TD
     A["Input: GameState + dice list"] --> B["TurnGenerator.generateAllLegalTurnPaths"]
     B --> C{"Any legal paths?"}
     C -- No --> D["Return None (Pass)"]
-    C -- Yes --> E["Evaluate candidates via SearchScoring.scorePath"]
-    E --> F["Apply turn path to get final board state"]
-    F --> G["Heuristic Evaluation function (evalFn)"]
-    G --> H{"Selection Strategy"}
-    H -- Random --> I["Choose a path uniformly at random"]
-    H -- Strategic --> J["Pick optimal path (tie-break by shortest winning line)"]
-    I --> K["Return ScoredSequence"]
-    J --> K
+    C -- Yes --> E{"Selection strategy"}
+    E -- Random bots --> F["Choose a path uniformly among eligible candidates"]
+    F --> G["Score the selected path"]
+    E -- Other primitive bots --> H["Check for winning paths or evaluate end positions"]
+    H --> I["Choose using the bot's heuristic"]
+    G --> J["Return ScoredSequence"]
+    I --> J
 ```
 
-A critical property of Dice Chess is that these bots evaluate **full turn paths** (consisting of 1 to 3 micro-moves) as a single cohesive action, rather than evaluating individual micro-moves in isolation.
+Every candidate is a complete legal turn of one to three micro-moves. Random
+King Capture checks each path's first micro-move for a king capture. If any
+qualify, it chooses uniformly among those paths and returns the terminal win
+score. Otherwise, it samples from all legal paths and scores the selected path,
+just as Random does.
 
 ---
 
@@ -156,7 +159,7 @@ preparatory micro-move.
 | **Material Aware** | No | No | No | Yes (Heuristic) | Yes (Heuristic) | Yes (Heuristic) |
 | **King Safety Aware** | No | No | Yes (Binary Filter) | No | Yes (Exposure Penalty) | Yes (Exposure Penalty) |
 | **Attacking Focus** | None | First micro-move king capture | King capture anywhere in the turn | Loose captures | Loose captures | King hunt, Pawn Storm, Proximity |
-| **Evaluator Used** | None | None | Dummy `(_, _) => 0` | `evaluateMaterial` | `evaluate` | `evaluateAggressive` |
+| **Evaluator Used** | `evaluateMaterial` (returned score only) | `evaluateMaterial` (returned score only) | Dummy `(_, _) => 0` | `evaluateMaterial` | `evaluate` | `evaluateAggressive` |
 | **Play Style** | Chaotic | Random with immediate king captures | Defensive & Evasive | Aggressive & Reckless | Balanced & Safe | Threatening & Pressuring |
 
 ---
@@ -186,9 +189,9 @@ The empirical results from a simulation match are as follows:
 ## Computational Limitations of Single-Turn Search
 
 While these bots perform well for instant matches, they illustrate the limits and challenges of single-turn architectures:
-- **Shallow Horizon:** They evaluate the board only at the end of their own turn. They cannot foresee deep tactical lines.
+- **Shallow Horizon:** Their decisions cover at most the current turn. They cannot foresee deep tactical lines.
 - **Combinatorial Explosion:** Any attempt to evaluate the opponent's reply tree across all 216 rolls leads to massive execution delays without caching or pruning.
-- **Eager Enumeration:** They eagerly generate and evaluate all possible legal paths, which becomes unsustainable beyond a depth of one full turn.
+- **Eager Enumeration:** They eagerly generate all legal paths, which becomes unsustainable beyond a depth of one full turn.
 
 These limitations must be resolved via:
 1. **Transposition Tables (TT) & Zobrist Hashing:** To cache evaluated states and prevent repeating calculations for transposition paths.
