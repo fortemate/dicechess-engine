@@ -346,7 +346,7 @@ function withOpeningBookBot(
 ```
 
 Pass a registry to listing, move search, doubling and draw decisions. With an
-explicit registry, unknown ids fall back to its `greedy` entry. If that entry
+explicit registry in classical play, unknown ids fall back to its `greedy` entry. If that entry
 is also absent, move search returns no moves and doubling and draw decisions
 return `false`. Calls without a registry still see bots installed through
 the deprecated `registerOpeningBookBot` and `registerTacticianBot` methods.
@@ -361,11 +361,13 @@ function getAvailableBots(registry?: BotRegistry): {
     name: string,
     description: string,
     difficulty: number,
-    isExperimental: boolean
+    isExperimental: boolean,
+    supportsChess960?: boolean
 }[]
 ```
 
 **Returns:** An array of bot metadata objects, which can be used to dynamically populate UI selection menus.
+`supportsChess960` identifies the Random, Checkmate-aware, Greedy and Aggressive strategies that accept Chess960 rules.
 
 ---
 
@@ -428,6 +430,7 @@ interface ClockStateOptions {
 
 interface BestMoveOptions {
     algorithm?: string
+    rules?: RulesOptions
     clock?: ClockStateOptions
     timePolicy?: TimePolicyId
     timeBudgetMs?: number
@@ -442,6 +445,7 @@ function getBestMove(dfen: string, options?: BestMoveOptions, registry?: BotRegi
 ```
 
 - `options.algorithm`: The bot ID to use. Built-in algorithms are `"random"`, `"random-king-capture"`, `"checkmate-aware"`, `"greedy"`, `"greedy-v2"`, `"aggressive"`, and `"monte-carlo"`. Defaults to `"greedy"`.
+- `options.rules`: With `layout: "chess960"`, the bot selects from complete Chess960 turns. For castling, the returned destination is the participating rook's origin. Other algorithms, including opening-book decorators, throw `TypeError` for this layout. Supply the dice already rolled under your chosen `rollPolicy` in the DFEN.
 - `options.clock`: The live game clock. The engine converts it into a per-turn budget for algorithms that support deadlines.
 - `options.timePolicy`: The allocation policy to use with `clock`. Defaults to `"empirical-v1"`; an unknown ID also falls back to the default.
 - `options.timeBudgetMs`: An advanced precomputed per-turn budget. It bypasses time management and is ignored when a valid `clock` is present; malformed or non-finite clocks fall back to this value.

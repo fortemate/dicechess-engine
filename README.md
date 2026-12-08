@@ -130,6 +130,8 @@ const chess960Turns = DiceChess.getLegalTurnTree(chess960, rules);
 console.log(chess960Turns['f1g1']['a2a4']); // {} means the pawn move completes the turn after castling
 const afterChess960Turn = DiceChess.applyTurn(chess960, ['f1g1', 'a2a4'], rules);
 // '6k1/8/8/8/P7/8/8/5RK1 b - a3 0 1'
+const chess960Bot = DiceChess.getBestMove(chess960, { algorithm: 'aggressive', rules });
+console.log('Chess960 bot plays:', chess960Bot.moves);
 
 // Ask a built-in bot for its turn (ids from DiceChess.getAvailableBots())
 const bot = DiceChess.getBestMove(`${nextTurn} pn`, { algorithm: 'greedy' }); // Black rolled a Pawn and a Knight

@@ -6,11 +6,13 @@ import dicechess.engine.movegen.LegalMovesFilter
 import dicechess.engine.search.{
   BotInfo,
   BotRegistry,
+  Chess960Search,
   ClockState,
   MonteCarloConfig,
   MonteCarloEquity,
   OpeningBookBot,
   OpeningBookParser,
+  ScoredSequence,
   SearchAlgorithm,
   TacticianConfig,
   TimeBudgetedSearch,
@@ -59,19 +61,17 @@ object JsApi:
     */
   @JSExportTopLevel("getAvailableBots")
   def getAvailableBots(registry: js.UndefOr[BotRegistry] = js.undefined): js.Array[js.Dynamic] =
-    registry
-      .getOrElse(BotRegistry.legacySnapshot)
-      .availableBots
-      .map { bot =>
-        js.Dynamic.literal(
-          id = bot.id,
-          name = bot.name,
-          description = bot.description,
-          difficulty = bot.difficulty,
-          isExperimental = bot.isExperimental
-        )
-      }
-      .toJSArray
+    val source = registry.getOrElse(BotRegistry.legacySnapshot)
+    source.availableBots.map { bot =>
+      js.Dynamic.literal(
+        id = bot.id,
+        name = bot.name,
+        description = bot.description,
+        difficulty = bot.difficulty,
+        isExperimental = bot.isExperimental,
+        supportsChess960 = source.getAlgorithm(bot.id).flatMap(Chess960Search.forAlgorithm).nonEmpty
+      )
+    }.toJSArray
 
   /** Returns stable ids of all built-in time-management policies, so a host can validate persisted configuration or
     * build a selector without duplicating the engine's policy registry.
@@ -399,8 +399,10 @@ object JsApi:
     * @param dfen
     *   The position in DiceChess Forsyth-Edwards Notation.
     * @param options
-    *   Optional configuration. Two ways to bound a time-budgeted bot (a [[dicechess.engine.search.TimeBudgetedSearch]]
-    *   such as Monte-Carlo); other algorithms ignore both:
+    *   Optional configuration. `rules.layout = "chess960"` selects rook-targeted castling and is supported by Random,
+    *   Checkmate-aware, Greedy, and Aggressive. An unsupported Chess960 algorithm throws `TypeError`. Two ways to bound
+    *   a time-budgeted bot (a [[dicechess.engine.search.TimeBudgetedSearch]] such as Monte-Carlo); other algorithms
+    *   ignore both:
     *   ```json
     *   { "algorithm": "monte-carlo", "clock": { "remainingMs": 600000, "incrementMs": 10000 } }
     *   ```
@@ -421,8 +423,23 @@ object JsApi:
       options: js.UndefOr[js.Dynamic] = js.undefined,
       registry: js.UndefOr[BotRegistry] = js.undefined
   ): js.Dynamic =
-    botPosition(dfen, options, registry) match
-      case None                      => js.Dynamic.literal(moves = js.Array(), score = 0, timeTakenMs = 0, budgetMs = 0)
+    if botRules(options).isChess960 then
+      val strategy = chess960Bot(options, registry)
+      Option(dfen).flatMap(Chess960Dfen.parse(_).toOption) match
+        case None           => bestMoveResult(None, 0)
+        case Some(position) =>
+          val start  = System.currentTimeMillis()
+          val scored = strategy.findBestMove(position, new Random())
+          bestMoveResult(scored, (System.currentTimeMillis() - start).toInt)
+    else classicalBestMove(dfen, options, registry)
+
+  private def classicalBestMove(
+      dfen: String,
+      options: js.UndefOr[js.Dynamic],
+      registry: js.UndefOr[BotRegistry]
+  ): js.Dynamic =
+    classicalBotPosition(dfen, options, registry) match
+      case None                      => bestMoveResult(None, 0)
       case Some((state, searchAlgo)) =>
         val start    = System.currentTimeMillis()
         val budgetMs = searchAlgo match
@@ -440,28 +457,25 @@ object JsApi:
           case _ =>
             searchAlgo.findBestMove(state)
 
-        scored match
-          case None =>
-            js.Dynamic.literal(
-              moves = js.Array(),
-              score = 0,
-              timeTakenMs = (System.currentTimeMillis() - start).toInt,
-              budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
-            )
-          case Some(scoredSeq) =>
-            val jsMoves = scoredSeq.moves.map { m =>
-              js.Dynamic.literal(
-                from = m.fromSquare.toNotation,
-                to = m.toSquare.toNotation,
-                promotion = m.promotionPieceType.map(_.asNotation).orUndefined
-              )
-            }.toJSArray
-            js.Dynamic.literal(
-              moves = jsMoves,
-              score = scoredSeq.score,
-              timeTakenMs = (System.currentTimeMillis() - start).toInt,
-              budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
-            )
+        bestMoveResult(scored, (System.currentTimeMillis() - start).toInt, budgetMs)
+
+  private def bestMoveResult(scored: Option[ScoredSequence], timeTakenMs: Int, budgetMs: Long = 0L): js.Dynamic =
+    val moves = scored.toList
+      .flatMap(_.moves)
+      .map { move =>
+        js.Dynamic.literal(
+          from = move.fromSquare.toNotation,
+          to = move.toSquare.toNotation,
+          promotion = move.promotionPieceType.map(_.asNotation).orUndefined
+        )
+      }
+      .toJSArray
+    js.Dynamic.literal(
+      moves = moves,
+      score = scored.fold(0)(_.score),
+      timeTakenMs = timeTakenMs,
+      budgetMs = math.min(budgetMs, Int.MaxValue.toLong).toInt
+    )
 
   /** Applies a move to the given DFEN and returns the resulting state.
     *
@@ -684,6 +698,16 @@ object JsApi:
       options: js.UndefOr[js.Dynamic],
       registry: js.UndefOr[BotRegistry]
   ): Option[(GameState, SearchAlgorithm)] =
+    if botRules(options).isChess960 then
+      val strategy = chess960Bot(options, registry)
+      Option(dfen).flatMap(Chess960Dfen.parse(_).toOption).map(position => (position.position, strategy.algorithm))
+    else classicalBotPosition(dfen, options, registry)
+
+  private def classicalBotPosition(
+      dfen: String,
+      options: js.UndefOr[js.Dynamic],
+      registry: js.UndefOr[BotRegistry]
+  ): Option[(GameState, SearchAlgorithm)] =
     val id        = stringOption(options, "algorithm").getOrElse("greedy")
     val algorithm = registry.toOption match
       case Some(source) => source.getAlgorithm(id).orElse(source.getAlgorithm("greedy"))
@@ -693,6 +717,17 @@ object JsApi:
       state <- FenParser.parse(fen).toOption
       bot   <- algorithm
     yield (state, bot)
+
+  private def botRules(options: js.UndefOr[js.Dynamic]): RulesConfig =
+    RulesOptions.resolve(options.toOption.flatMap(Option(_)).map(_.selectDynamic("rules"): js.Any).orUndefined)
+
+  private def chess960Bot(options: js.UndefOr[js.Dynamic], registry: js.UndefOr[BotRegistry]): Chess960Search =
+    val id = stringOption(options, "algorithm").getOrElse("greedy")
+    registry
+      .getOrElse(BotRegistry.legacySnapshot)
+      .getAlgorithm(id)
+      .flatMap(Chess960Search.forAlgorithm)
+      .getOrElse(js.special.`throw`(new js.TypeError(s"Bot '$id' does not support Chess960")))
 
 /** A JavaScript object exposes its methods to consumers on both the JS and Wasm backends. */
 @JSExportTopLevel("DiceChess")

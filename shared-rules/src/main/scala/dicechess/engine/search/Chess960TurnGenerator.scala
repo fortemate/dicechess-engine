@@ -11,6 +11,11 @@ object Chess960TurnGenerator:
   def legalPaths(snapshot: Chess960Dfen): List[List[String]] =
     if snapshot.hasBothKings then moves(snapshot).map(_.map(_.toUci)) else Nil
 
+  /** Reuse the ordinary turn search when the roll has no castling path to consider. */
+  private[engine] def pathsWithCastling(snapshot: Chess960Dfen): Option[List[List[Move]]] =
+    val castles = castlingPaths(snapshot)
+    Option.when(castles.nonEmpty)(legalMoves(snapshot.position, castles))
+
   /** Maximum remaining multiplicity per die face across legal paths continuing the given prefix. */
   def playableDice(snapshot: Chess960Dfen, played: List[String]): Option[List[Int]] =
     if !snapshot.hasBothKings then Option.when(played.isEmpty)(Nil)
@@ -63,7 +68,7 @@ object Chess960TurnGenerator:
             dfen   <- result.completedDfen
           yield dfen
 
-  private def replay(snapshot: Chess960Dfen, path: List[Move]): Either[String, Chess960Dfen] =
+  private[engine] def replay(snapshot: Chess960Dfen, path: List[Move]): Either[String, Chess960Dfen] =
     path.foldLeft[Either[String, Chess960Dfen]](Right(snapshot)): (state, move) =>
       state.flatMap(_.play(move))
 

@@ -480,6 +480,102 @@ class JsApiSpec extends FunSuite:
       if below.isEmpty then List(List(move)) else below.map(move :: _)
     }
 
+  private val chess960BotIds = List("random", "checkmate-aware", "greedy", "aggressive")
+
+  private def bestMovePath(dfen: String, rules: js.Dynamic, result: js.Dynamic): List[String] =
+    val path = result.moves.asInstanceOf[js.Array[js.Dynamic]].toList.map { move =>
+      val promotion = move.promotion.asInstanceOf[js.UndefOr[String]].getOrElse("")
+      move.from.asInstanceOf[String] + move.to.asInstanceOf[String] + promotion
+    }
+    val legal = leafPaths(JsApi.getLegalTurnTree(dfen, rules))
+    assert(if path.isEmpty then legal.isEmpty else legal.contains(path), s"$dfen: ${path.mkString(" ")}")
+    assert(JsApi.applyTurn(dfen, js.Array(path*), rules).isDefined, s"$dfen: ${path.mkString(" ")}")
+    path
+
+  test("getBestMove: Chess960 starter bots return complete legal turns under both roll policies"):
+    val dfen     = "k7/8/8/8/8/8/P7/6KR w K - 0 1 PRK"
+    val registry = JsApi.builtInBotRegistry()
+    for
+      rollPolicy <- List("standard", "opening-pawn")
+      algorithm  <- chess960BotIds
+    do
+      val rules  = js.Dynamic.literal(layout = "chess960", rollPolicy = rollPolicy)
+      val result = JsApi.getBestMove(dfen, js.Dynamic.literal(algorithm = algorithm, rules = rules), registry)
+      assert(bestMovePath(dfen, rules, result).nonEmpty, s"$algorithm ($rollPolicy)")
+      assertEquals(
+        js.Object.keys(result.asInstanceOf[js.Object]).toList.sorted,
+        List("budgetMs", "moves", "score", "timeTakenMs")
+      )
+      assertEquals(result.budgetMs.asInstanceOf[Int], 0)
+
+  test("getBestMove: Chess960 scoring bots can castle by targeting the designated rook"):
+    val rules    = js.Dynamic.literal(layout = "chess960")
+    val registry = JsApi.builtInBotRegistry()
+    // Pawns restrict the ordinary king moves. Castling puts the rook on f1, from which the remaining rook die
+    // captures the king on a1. The first castle keeps the king on g1, and the last designates the inner rook on f1.
+    val positions = List(
+      ("8/8/8/8/8/8/5PPP/k5KR w K - 0 1 KRR", "g1h1", "g1g1"),
+      ("8/8/8/8/8/8/3PPP2/k3K2R w K - 0 1 KRR", "e1h1", "e1g1"),
+      ("8/8/8/8/8/8/3PPP2/k3KR1R w F - 0 1 KRR", "e1f1", "e1h1")
+    )
+    for (dfen, castle, wrongTarget) <- positions do
+      val winning = List(castle, "f1a1")
+      assert(!JsApi.getLegalTurnTree(dfen, rules).contains(wrongTarget))
+      for algorithm <- chess960BotIds.filterNot(_ == "random") do
+        val result = JsApi.getBestMove(dfen, js.Dynamic.literal(algorithm = algorithm, rules = rules), registry)
+        assertEquals(bestMovePath(dfen, rules, result), winning, algorithm)
+      val default = JsApi.getBestMove(dfen, js.Dynamic.literal(rules = rules), registry)
+      assertEquals(bestMovePath(dfen, rules, default), winning)
+
+  test("getBestMove: Chess960 returns an empty forced pass and rejects unsupported rules or algorithms"):
+    val dfen     = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1 Q"
+    val rules    = js.Dynamic.literal(layout = "chess960")
+    val registry = JsApi.builtInBotRegistry()
+    val passed   = JsApi.getBestMove(dfen, js.Dynamic.literal(algorithm = "greedy", rules = rules), registry)
+    assertEquals(bestMovePath(dfen, rules, passed), Nil)
+
+    val unsupported = List(
+      js.Dynamic.literal(algorithm = "monte-carlo", rules = rules),
+      js.Dynamic.literal(algorithm = "unregistered", rules = rules),
+      js.Dynamic
+        .literal(algorithm = "greedy", rules = js.Dynamic.literal(layout = "chess960", rollPolicy = "choice-2x2d6"))
+    )
+    for options <- unsupported do
+      val error = intercept[js.JavaScriptException](JsApi.getBestMove(dfen, options, registry))
+      assertEquals(error.exception.asInstanceOf[js.Dynamic].name.asInstanceOf[String], "TypeError")
+
+    val invalid = JsApi.getBestMove("invalid-fen", js.Dynamic.literal(algorithm = "greedy", rules = rules), registry)
+    assertEquals(invalid.moves.length.asInstanceOf[Int], 0)
+    assertEquals(invalid.score.asInstanceOf[Int], 0)
+    assertEquals(invalid.timeTakenMs.asInstanceOf[Int], 0)
+    val classical = js.Dynamic.literal(layout = "classical")
+    val fallback  =
+      JsApi.getBestMove(budgetDfen, js.Dynamic.literal(algorithm = "unregistered", rules = classical), registry)
+    assert(bestMovePath(budgetDfen, classical, fallback).nonEmpty)
+
+  test("getAvailableBots: only Chess960-capable bots advertise support in their registry"):
+    val builtIns = JsApi.builtInBotRegistry()
+    val state    = FenParser.parse(budgetDfen).toOption.get
+    val tsv      = s"${OpeningBook.key(state).get}\te7e8q\n"
+    val withBook = JsApi.withOpeningBookBot(tsv, "greedy", "book", "Greedy + Book", builtIns).toOption.get
+    val custom   = new SearchAlgorithm:
+      def findBestMove(state: GameState): Option[ScoredSequence] = None
+    val replaced = withBook.withCustomBot(BotInfo("greedy", "Host Greedy", "Custom bot", 4, false), custom)
+
+    def support(registry: BotRegistry): Set[String] =
+      JsApi
+        .getAvailableBots(registry)
+        .toList
+        .collect {
+          case bot if bot.supportsChess960.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false) =>
+            bot.id.asInstanceOf[String]
+        }
+        .toSet
+
+    assertEquals(support(builtIns), chess960BotIds.toSet)
+    assert(JsApi.getAvailableBots(replaced).exists(_.id.asInstanceOf[String] == "book"))
+    assertEquals(support(replaced), chess960BotIds.toSet - "greedy")
+
   test("getLegalTurnTree: after c2c4 only the king capture continues the turn, and it is a leaf") {
     val afterPush = node(JsApi.getLegalTurnTree(kingCaptureDfen)("c2c4"))
     assertEquals(afterPush.keys.toList, List("b3c5"))

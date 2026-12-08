@@ -79,6 +79,8 @@ export interface BotRegistry {
 
 export interface BotOptions {
     algorithm?: string;
+    /** Chess960 supports Random, Checkmate-aware, Greedy and Aggressive. */
+    rules?: RulesOptions;
 }
 
 export interface BestMoveOptions extends BotOptions {
@@ -105,7 +107,7 @@ export interface DiceChessApi {
     /**
      * Lists bots in the supplied registry or, when omitted, the legacy process-wide registry.
      */
-    getAvailableBots(registry?: BotRegistry): { id: string, name: string, description: string, difficulty: number, isExperimental: boolean }[];
+    getAvailableBots(registry?: BotRegistry): { id: string, name: string, description: string, difficulty: number, isExperimental: boolean, supportsChess960?: boolean }[];
 
     /**
      * Returns stable ids of the built-in time-management policies.
@@ -252,6 +254,8 @@ export interface DiceChessApi {
      * bounds per-move thinking time by a wall-clock deadline; other algorithms ignore it.
      * With an explicit registry, an unknown id falls back to greedy in that registry.
      * If greedy is absent too, the result has no moves. Omission uses the legacy registry.
+     * When `rules.layout` is `"chess960"`, castling moves target the eligible rook's origin.
+     * Chess960 rejects unsupported algorithms with `TypeError`, including opening-book bots.
      */
     getBestMove(dfen: string, options?: BestMoveOptions, registry?: BotRegistry): BestMoveResult;
 
