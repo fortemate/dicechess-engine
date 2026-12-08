@@ -162,6 +162,14 @@ const botResult = DiceChess.getBestMove(rolledDfen, { algorithm: "greedy" });
 console.log("Bot moves:", botResult.moves);
 // e.g. [ { from: "b8", to: "c6" }, { from: "a7", to: "a5" } ]
 
+// Select Chess960 for a rolled Chess960 DFEN. Castling targets the eligible rook.
+const chess960Roll = "6k1/8/8/8/8/8/P7/5KR1 w K - 0 1 KRP";
+const chess960Bot = DiceChess.getBestMove(chess960Roll, {
+  algorithm: "aggressive",
+  rules: { layout: "chess960" },
+});
+console.log("Chess960 bot moves:", chess960Bot.moves);
+
 // Clock-aware searches use empirical-v1 by default. Pass legacy-linear-v1 to
 // reproduce the original allocation for rollback or an A/B comparison.
 const timedResult = DiceChess.getBestMove(rolledDfen, {
