@@ -47,7 +47,7 @@ val OnnxRuntimeV = "1.32.0"
 // Previous release of com.fortemate:dicechess-rules_3 that the current rules row must stay binary
 // compatible with (#246). release.yaml moves it to the version it has just released; keep the
 // literal on this one line so that sed finds it.
-val RulesMimaBaseline = "0.19.2"
+val RulesMimaBaseline = "0.19.3"
 
 // Fails the build when a coverage run produced no instrumentation metadata (#531).
 lazy val assertRulesBinaryCompatible =
